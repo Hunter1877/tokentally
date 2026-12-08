@@ -73,6 +73,8 @@ export type TallySettings = {
   appearance: 'auto' | 'dark' | 'light'
   density: 'comfortable' | 'compact'
   chartDays: '14' | '30' | '60' | '90'
+  /** Which days the totals add up: all of them, or the last 7, 30, 90 or 365. */
+  totalRange: 'all' | '7' | '30' | '90' | '365'
   /** Show the bar above the prompt. */
   band: boolean
   show: Record<TallyStatKey, boolean>

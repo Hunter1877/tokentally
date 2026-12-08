@@ -33,6 +33,7 @@ const DEFAULTS: TallySettings = {
   appearance: 'auto',
   density: 'comfortable',
   chartDays: '30',
+  totalRange: 'all',
   band: true,
   show: {
     tokens: true,
@@ -80,6 +81,59 @@ const ui = atom(
   { view: 'stats', panel: 'none', isBusy: false, error: '', recap: '', recapBy: '' } as TallyUi,
   { shape: 'ui-2' },
 )
+
+// ---------- totals over the chosen range ----------
+
+type Totals = {
+  tokens: number
+  cost_usd: number
+  co2_kg: number
+  co2_kg_low: number
+  co2_kg_high: number
+  water_l: number
+  water_l_low: number
+  water_l_high: number
+  messages: number
+  replies: number
+  active_days: number
+  span_days: number
+  /** Share of tokens that were cache reads; only known for all time. */
+  cacheShare: number | null
+  /** '' for all time, else a short tag such as '30d'. */
+  tag: string
+}
+
+/** The totals the tiles and the bar show: all time, or the last N days counted back from today. */
+const totalsOf = (st: TallyStats, range: TallySettings['totalRange'] | undefined): Totals => {
+  const s = st.summary
+  if (range === undefined || range === 'all') {
+    return { ...s, cacheShare: s.cache_read / Math.max(1, s.tokens), tag: '' }
+  }
+  const n = Number(range)
+  const cutoff = new Date(Date.parse(`${s.today}T00:00:00Z`) - (n - 1) * 86400000).toISOString().slice(0, 10)
+  const days = st.days.filter(d => d.date >= cutoff && d.date <= s.today)
+  const sum = (f: (d: TallyDay) => number) => days.reduce((a, d) => a + f(d), 0)
+  const co2Kg = sum(d => d.co2_kg)
+  const waterL = sum(d => d.water_l)
+  // The day rows hold the central estimate only; the range keeps the all-time ratio.
+  const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : 1)
+  return {
+    tokens: sum(d => d.tokens),
+    cost_usd: sum(d => d.cost_usd),
+    co2_kg: co2Kg,
+    co2_kg_low: co2Kg * ratio(s.co2_kg_low, s.co2_kg),
+    co2_kg_high: co2Kg * ratio(s.co2_kg_high, s.co2_kg),
+    water_l: waterL,
+    water_l_low: waterL * ratio(s.water_l_low, s.water_l),
+    water_l_high: waterL * ratio(s.water_l_high, s.water_l),
+    messages: sum(d => d.messages),
+    replies: sum(d => d.replies),
+    active_days: days.filter(d => d.tokens > 0).length,
+    span_days: Math.min(n, s.span_days),
+    cacheShare: null,
+    tag: `${n}d`,
+  }
+}
 
 // ---------- formatting ----------
 
@@ -651,6 +705,19 @@ async function settingsView($: EngineInterface, e: Site, k: string) {
         />)}
       {row('recap', 'recap', 'Write a recap after each update', toggle(`${k}recap`, cfg.recap, () => set({ recap: !cfg.recap })))}
       {row('band', 'bar', 'Show the bar above the prompt', toggle(`${k}band`, cfg.band, () => set({ band: !cfg.band })))}
+      {row('totalRange', 'range', 'Totals cover',
+        <Select
+          key={`${k}totalRange`}
+          value={cfg.totalRange ?? 'all'}
+          options={[
+            { value: 'all', label: 'All time' },
+            { value: '365', label: 'Last 365 days' },
+            { value: '90', label: 'Last 90 days' },
+            { value: '30', label: 'Last 30 days' },
+            { value: '7', label: 'Last 7 days' },
+          ]}
+          onSelect={v => set({ totalRange: v as TallySettings['totalRange'] })}
+        />)}
       {heading('Look')}
       {row('accent', 'accent', 'Accent', accents)}
       {row('appearance', 'appearance', 'Background',
@@ -719,13 +786,14 @@ async function detailsView($: EngineInterface, e: Site, k: string, columns: numb
   }
 
   const s = st.summary
+  const t = totalsOf(st, cfg.totalRange)
   const tiles: [TallyStatKey, string, string, string][] = [
-    ['tokens', 'Total tokens', short(s.tokens), `${pct(s.cache_read / Math.max(1, s.tokens))} cache reads`],
-    ['cost', 'Est. API cost', usd(s.cost_usd), `${usd(s.cost_usd / Math.max(1, s.active_days))} per active day`],
-    ['carbon', 'Carbon (rough)', `${co2(s.co2_kg)} CO₂e`, `${co2(s.co2_kg_low)} to ${co2(s.co2_kg_high)}`],
-    ['water', 'Water (rough)', water(s.water_l), `${water(s.water_l_low)} to ${water(s.water_l_high)}`],
-    ['messages', 'Messages', commas(s.messages), `${commas(s.replies)} replies`],
-    ['active', 'Active days', String(s.active_days), `of ${s.span_days} days`],
+    ['tokens', 'Total tokens', short(t.tokens), t.cacheShare !== null ? `${pct(t.cacheShare)} cache reads` : `last ${cfg.totalRange} days`],
+    ['cost', 'Est. API cost', usd(t.cost_usd), `${usd(t.cost_usd / Math.max(1, t.active_days))} per active day`],
+    ['carbon', 'Carbon (rough)', `${co2(t.co2_kg)} CO₂e`, `${co2(t.co2_kg_low)} to ${co2(t.co2_kg_high)}`],
+    ['water', 'Water (rough)', water(t.water_l), `${water(t.water_l_low)} to ${water(t.water_l_high)}`],
+    ['messages', 'Messages', commas(t.messages), `${commas(t.replies)} replies`],
+    ['active', 'Active days', String(t.active_days), `of ${t.span_days} days`],
     ['streak', 'Streak', `${s.current_streak} days`, `longest ${s.longest_streak}`],
   ]
   const shownTiles = tiles.filter(([key]) => cfg.show[key])
@@ -874,6 +942,8 @@ async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
   const now = await $.clock.now()
   const p = paletteFor(cfg, 'band')
   const s = st?.summary
+  const tot = st ? totalsOf(st, cfg.totalRange) : undefined
+  const tokensWord = tot && tot.tag !== '' ? ` tokens (${tot.tag})` : ' tokens'
   const days = st?.days ?? []
   const todayRow = days[days.length - 1]
   const recent = days.slice(-14)
@@ -891,20 +961,20 @@ async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
     ? ['Reading your Claude Code logs']
     : u.error !== ''
       ? [u.error]
-      : st === null || s === undefined
+      : st === null || s === undefined || tot === undefined
         ? ['No usage read yet', 'press the arrow to read your logs', 'nothing leaves this computer']
         : [
             todayRow && todayRow.date === s.today ? `today ${short(todayRow.tokens)}` : 'nothing yet today',
             `updated ${ago(now - Date.parse(st.generated))}`,
-            cfg.show.carbon ? `${co2(s.co2_kg)} CO₂e` : '',
-            cfg.show.water ? `${water(s.water_l)} water` : '',
+            cfg.show.carbon ? `${co2(tot.co2_kg)} CO₂e` : '',
+            cfg.show.water ? `${water(tot.water_l)} water` : '',
           ].filter(Boolean)
   const detail = detailParts.join(' · ')
   // What the rest of the desktop bar takes, in cells, with a quarter more for the app's wider font.
   const used =
     4 + // border and padding
     3 + // mark
-    (s ? short(s.tokens).length + 7 + (cfg.show.cost ? 5 + usd(s.cost_usd).length : 0) : 10) +
+    (tot ? short(tot.tokens).length + tokensWord.length + (cfg.show.cost ? 5 + usd(tot.cost_usd).length : 0) : 10) +
     (s && recent.length > 1 ? 12 : 0) +
     (s && cfg.show.streak ? 6 + String(s.current_streak).length + 1 : 0) +
     2 + // the line's own margin
@@ -948,8 +1018,8 @@ async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
       <Box key="tally" flexDirection="column" paddingX={1} backgroundColor={p.bg} borderStyle="round" borderColor={p.edge}>
         <Box flexDirection="row" alignItems="center" gap={1}>
           <Text bold color={p.accent}>▦</Text>
-          <Text bold color={p.text}>{s ? `${short(s.tokens)} tokens` : 'tokentally'}</Text>
-          {s && cfg.show.cost ? <Text color={p.dim}>{`· ${usd(s.cost_usd)}`}</Text> : null}
+          <Text bold color={p.text}>{tot ? `${short(tot.tokens)}${tokensWord}` : 'tokentally'}</Text>
+          {tot && cfg.show.cost ? <Text color={p.dim}>{`· ${usd(tot.cost_usd)}`}</Text> : null}
           {s && cfg.show.streak ? <Text color={p.dim}>{`· ${s.current_streak}d streak`}</Text> : null}
           <Box flexGrow={1} flexShrink={1} minWidth={0}>
             <Text color={u.error !== '' ? '#e0894f' : p.dim} wrap="truncate">{detail}</Text>
@@ -985,11 +1055,11 @@ async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
           <Box flexShrink={0} marginRight={1} alignItems="center">
             <Svg source={markSvg(p, st === null)} alt="tokentally" width={16} height={16} />
           </Box>
-          {s ? (
+          {tot ? (
             <Box flexShrink={0} flexDirection="row">
-              <Text bold color={p.text}>{short(s.tokens)}</Text>
-              <Text color={p.dim}>{' tokens'}</Text>
-              {cfg.show.cost ? <Text color={p.dim}>{`  ·  ${usd(s.cost_usd)}`}</Text> : null}
+              <Text bold color={p.text}>{short(tot.tokens)}</Text>
+              <Text color={p.dim}>{tokensWord}</Text>
+              {cfg.show.cost ? <Text color={p.dim}>{`  ·  ${usd(tot.cost_usd)}`}</Text> : null}
             </Box>
           ) : (
             <Text bold color={p.text}>tokentally</Text>

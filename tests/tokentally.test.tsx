@@ -226,7 +226,27 @@ test('the cog opens settings in the bar, and the model pick there is kept', asyn
   await bar.unmount()
 })
 
-test('the details button opens the numbers under the bar', async ($, on) => {
+test('the totals setting limits the bar and the tiles to the last N days', async ($, on) => {
+  const asked: string[] = []
+  // 3M all time, of which only 1M falls in the last 30 days.
+  stubUpdate(on, asked, { ...STATS, days: [day('2026-10-01', 2000000), day('2026-12-06', 1000000)] })
+  on('ui.toast', () => ({ value: undefined }))
+
+  const bar = await $.ui.mount({ ...BAR, surface: 'desktop' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-update' })
+  expect(await bar.find({ type: 'Text', text: /^3\.0M$/ })).toBeTruthy()
+
+  await $.ui.press({ plugin: 'tokentally', key: 'band-settings' })
+  await $.ui.select({ plugin: 'tokentally', key: 'band-totalRange', value: '30' })
+  expect(await bar.find({ type: 'Text', text: /^1\.0M$/ })).toBeTruthy()
+  expect(await bar.find({ type: 'Text', text: /tokens \(30d\)/ })).toBeTruthy()
+
+  await $.ui.press({ plugin: 'tokentally', key: 'band-details' })
+  expect(await bar.find({ type: 'Text', text: /last 30 days/ })).toBeTruthy()
+  await bar.unmount()
+})
+
+test('the details button opens the numbers under the bar',async ($, on) => {
   const asked: string[] = []
   stubUpdate(on, asked)
   on('ui.toast', () => ({ value: undefined }))

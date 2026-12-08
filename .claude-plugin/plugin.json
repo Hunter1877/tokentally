@@ -1,6 +1,6 @@
 {
   "name": "tokentally",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "A usage bar above your prompt and a panel beside the chat: tokens, estimated API cost, rough carbon and water, streaks and an activity calendar, read from your own logs. Update on demand, with settings for the look and the stats shown.",
   "author": {
     "name": "Hunter1877",

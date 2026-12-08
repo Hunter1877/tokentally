@@ -61,6 +61,7 @@ Press the cog on the bar, or **Settings** in the panel. Your choices are kept be
 | Recap written by | Haiku 5.5 (the default, cheapest) or Sonnet 5.5 |
 | Write a recap after each update | On or off |
 | Show the bar above the prompt | On (the default) or off |
+| Totals cover | All time (the default), or the last 365, 90, 30 or 7 days. Applies to the bar and the cards; the streak always counts all time |
 | Accent | Teal, violet, orange, cherry blossom |
 | Background | Match Claude Code, dark, light |
 | Spacing | Comfortable or compact |
