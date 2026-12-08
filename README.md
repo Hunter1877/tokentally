@@ -17,6 +17,8 @@ It shows tokens, estimated API cost, rough carbon and water, streaks and an acti
 
 A small Python script reads the logs on your computer and uploads nothing.
 
+> **Note:** tokentally counts Claude Code usage only. It reads Claude Code's session logs, so usage in the Claude Chat tab and Duet is not included in any of the numbers.
+
 ## Install
 
 ```
