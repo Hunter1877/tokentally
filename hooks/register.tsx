@@ -589,6 +589,20 @@ const refresh = async ($: EngineInterface): Promise<void> => {
   }
 }
 
+let versionRead: string | undefined
+/** This copy's version, from its own plugin.json; '' when it cannot be read. */
+const ownVersion = async ($: EngineInterface): Promise<string> => {
+  if (versionRead === undefined) {
+    try {
+      const m = JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)) as { version?: unknown }
+      versionRead = typeof m.version === 'string' ? m.version : ''
+    } catch {
+      versionRead = ''
+    }
+  }
+  return versionRead
+}
+
 /**
  * Updates the installed copy of tokentally from its GitHub marketplace, through the claude CLI.
  * Resolves a sentence for the person; the new version loads when a session starts.
@@ -650,6 +664,22 @@ async function settingsView($: EngineInterface, e: Site, k: string) {
   const overlay = (key: string, cells: number, onPress: () => unknown) => (
     <Box position="absolute" top={0} bottom={0} left={0} right={0} alignItems="center" justifyContent="center">
       <Button key={key} plain label={' '.repeat(cells)} onPress={onPress} />
+    </Box>
+  )
+
+  const version = await ownVersion($)
+  const titleRow = (
+    <Box key={`${k}settings-title`} flexDirection="row" alignItems="center" justifyContent="space-between" paddingX={1}>
+      <Box flexDirection="row" gap={1}>
+        <Text bold {...ink(p)}>tokentally</Text>
+        {version !== '' ? <Text {...faint(p)}>{`v${version}`}</Text> : null}
+        <Text {...ink(p)}>Settings</Text>
+      </Box>
+      <Button key={`${k}check-updates`} plain label="Check for updates"
+        onPress={async () => {
+          $.ui.toast('Checking for tokentally updates…')
+          $.ui.toast(await checkForUpdates($))
+        }} />
     </Box>
   )
 
@@ -727,6 +757,7 @@ async function settingsView($: EngineInterface, e: Site, k: string) {
 
   return (
     <Box key={`${k}settings`} flexDirection="column">
+      {titleRow}
       {heading('Update', 'Reading your logs runs on this computer and uses no tokens. A model only writes the short recap.')}
       {row('model', 'model', 'Recap written by',
         <Select
@@ -790,12 +821,7 @@ async function settingsView($: EngineInterface, e: Site, k: string) {
         />)}
       {heading('Stats shown', 'Press one to show or hide it.')}
       {chips}
-      <Box marginTop={compact ? 0 : 1} paddingX={1} flexDirection="row" gap={3}>
-        <Button key={`${k}check-updates`} plain label="Check for updates"
-          onPress={async () => {
-            $.ui.toast('Checking for tokentally updates…')
-            $.ui.toast(await checkForUpdates($))
-          }} />
+      <Box marginTop={compact ? 0 : 1} paddingX={1}>
         <Button key={`${k}reset`} plain dimColor label="Reset to defaults" onPress={() => save($, DEFAULTS)} />
       </Box>
     </Box>

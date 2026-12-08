@@ -55,7 +55,7 @@ On the right are three icons. The refresh arrow reads the logs again and spins w
 
 ## Settings
 
-Press the cog on the bar, or **Settings** in the panel. Your choices are kept between sessions. You pick the accent from colour swatches and switch stats on and off with chips. **Check for updates**, at the bottom, installs a newer version of tokentally if there is one; it loads in your next session.
+Press the cog on the bar, or **Settings** in the panel. Your choices are kept between sessions. You pick the accent from colour swatches and switch stats on and off with chips. The top of settings shows the version you have. **Check for updates**, beside it, installs a newer version of tokentally if there is one; it loads in your next session.
 
 <img src="brand/settings.png" alt="The settings: recap model, recap and bar toggles, totals range, accent swatches, background, spacing and chart range" width="600">
 

@@ -290,6 +290,19 @@ test('Check for updates runs the plugin update and says what happened', async ($
   await bar.unmount()
 })
 
+test('settings show the version beside the title', async ($, on) => {
+  on('clock.now', () => ({ value: NOW }))
+  on('fs.read', (_, e) => {
+    const path = String((e as { path?: string }).path ?? '')
+    return { value: path.endsWith('plugin.json') ? JSON.stringify({ name: 'tokentally', version: '9.8.7' }) : '' }
+  })
+  const bar = await $.ui.mount({ ...BAR, surface: 'desktop' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-settings' })
+  expect(await bar.find({ type: 'Text', text: /^v9\.8\.7$/ })).toBeTruthy()
+  expect(await bar.find({ type: 'Button', key: 'band-check-updates' })).toBeTruthy()
+  await bar.unmount()
+})
+
 test('the terminal gets the bar as words and plain buttons', async ($, on) => {
   on('clock.now', () => ({ value: NOW }))
   const bar = await $.ui.mount({ ...BAR, surface: 'terminal' })
