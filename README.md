@@ -56,6 +56,10 @@ On the right are three icons. The refresh arrow reads the logs again and spins w
 
 Press the cog on the bar, or **Settings** in the panel. Your choices are kept between sessions. You pick the accent from colour swatches and switch stats on and off with chips.
 
+<img src="brand/settings.png" alt="The settings: recap model, recap and bar toggles, totals range, accent swatches, background, spacing and chart range" width="600">
+
+<img src="brand/stats-shown.png" alt="The Stats shown chips, with Reset to defaults, Open the full panel and Close below them" width="600">
+
 | Setting | Choices |
 | --- | --- |
 | Recap written by | Haiku 5.5 (the default, cheapest) or Sonnet 5.5 |
