@@ -7,6 +7,8 @@
 **A usage bar and panel for Claude Code.**
 Tokens, estimated API cost, rough carbon and water, streaks and an activity calendar, read from your own logs.
 
+<img src="brand/bar.png" alt="The tokentally bar above the prompt: 1.79B tokens, $705, a 14-day chart, a 9-day streak ring, and refresh, details and settings icons" width="724">
+
 [Install](#install) · [The bar above the prompt](#the-bar-above-the-prompt) · [What the panel shows](#what-the-panel-shows) · [Settings](#settings) · [How the update works](#how-the-update-works) · [How the numbers are made](#how-the-numbers-are-made)
 
 </div>
