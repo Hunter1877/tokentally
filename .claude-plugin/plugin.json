@@ -1,7 +1,7 @@
 {
   "name": "tokentally",
-  "version": "0.1.0",
-  "description": "A usage panel for Claude Code: tokens, estimated API cost, rough carbon and water, streaks and an activity calendar, read from your own logs. Update on demand, with settings for the look and the stats shown.",
+  "version": "0.2.0",
+  "description": "A usage bar above your prompt and a panel beside the chat: tokens, estimated API cost, rough carbon and water, streaks and an activity calendar, read from your own logs. Update on demand, with settings for the look and the stats shown.",
   "author": {
     "name": "Hunter1877",
     "url": "https://github.com/Hunter1877"

@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderChildren } from 'claude-code'
+import type { EngineInterface, Register, RenderInput } from 'claude-code'
 
 import type {
   TallyDay,
@@ -33,6 +33,7 @@ const DEFAULTS: TallySettings = {
   appearance: 'auto',
   density: 'comfortable',
   chartDays: '30',
+  band: true,
   show: {
     tokens: true,
     cost: true,
@@ -49,13 +50,20 @@ const DEFAULTS: TallySettings = {
 }
 
 const ACCENTS = {
-  teal: '#2aa3b8',
-  violet: '#9a82ee',
-  orange: '#e8923a',
-  cherry: '#e0698c',
+  teal: '#3bb3c6',
+  violet: '#a291f2',
+  orange: '#e8925a',
+  cherry: '#ec7fa0',
+} as const
+const ACCENT_NAMES: Record<TallySettings['accent'], string> = {
+  teal: 'Teal',
+  violet: 'Violet',
+  orange: 'Orange',
+  cherry: 'Cherry blossom',
 }
 
-const MODEL_COLORS = ['#2aa3b8', '#e8a04f', '#9d8fd6', '#8a94a3', '#6cc08a']
+/** One cell of the desktop's grid, in CSS pixels. */
+const CELL_PX = 7.9
 
 // Change a tag when the shape of its value changes: an earlier version's
 // value is then declined and the initial one is used.
@@ -65,12 +73,12 @@ const stats = atom({ plugin: 'tokentally', key: 'stats' } as const, null, {
 const settings = atom(
   { plugin: 'tokentally', key: 'settings' } as const,
   DEFAULTS,
-  { shape: 'settings-1' },
+  { shape: 'settings-2' },
 )
 const ui = atom(
   { plugin: 'tokentally', key: 'ui' } as const,
-  { view: 'stats', isBusy: false, error: '', recap: '', recapBy: '' } as TallyUi,
-  { shape: 'ui-1' },
+  { view: 'stats', panel: 'none', isBusy: false, error: '', recap: '', recapBy: '' } as TallyUi,
+  { shape: 'ui-2' },
 )
 
 // ---------- formatting ----------
@@ -97,9 +105,18 @@ const water = (l: number): string =>
 const pct = (x: number): string => `${(x * 100).toFixed(x >= 0.995 ? 0 : 1)}%`
 const clip = (s: string, n: number): string =>
   s.length > n ? `${s.slice(0, n - 1)}…` : s
+const ago = (ms: number): string => {
+  const m = Math.max(0, Math.round(ms / 60000))
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m} min ago`
+  const h = Math.round(m / 60)
+  if (h < 48) return `${h} h ago`
+  return `${Math.round(h / 24)} days ago`
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const DAY_MS = 86400000
 const toDate = (s: string): Date => new Date(`${s}T00:00:00Z`)
 const iso = (d: Date): string => d.toISOString().slice(0, 10)
 const dayLabel = (s: string): string => {
@@ -110,68 +127,308 @@ const dayLabel = (s: string): string => {
 // ---------- colour ----------
 
 const parseHex = (h: string): number[] => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
-const mixHex = (a: string, b: string, t: number): string => {
+/** `a` laid over `b` at strength `t` (1 is all `a`). */
+const mix = (a: string, b: string, t: number): string => {
   const x = parseHex(a)
   const y = parseHex(b)
-  const m = x.map((v, i) => Math.round(v * t + (y[i] ?? 0) * (1 - t)))
-  return `#${m.map(v => v.toString(16).padStart(2, '0')).join('')}`
+  return `#${x.map((v, i) => Math.round(v * t + (y[i] ?? 0) * (1 - t)).toString(16).padStart(2, '0')).join('')}`
 }
 
+/**
+ * Every colour one place draws with. `bg`, `head` and `text` are absent where the panel takes Claude Code's own
+ * colours (the side panel on "Match Claude Code"); the drawings always get real colours.
+ */
 type Palette = {
-  accent: string
   bg: string | undefined
-  fg: string | undefined
-  base: string
+  head: string | undefined
+  text: string | undefined
+  dim: string
+  edge: string
+  hover: string
+  accent: string
+  chip: string
+  chipText: string
   empty: string
+  levels: string[]
+  knobOff: string
+  trackOff: string
 }
 
-const paletteOf = (s: TallySettings): Palette => {
-  const accent = ACCENTS[s.accent]
-  if (s.appearance === 'light') {
-    return { accent, bg: '#f4f6f8', fg: '#14181f', base: '#f4f6f8', empty: '#e3e7ec' }
-  }
-  if (s.appearance === 'dark') {
-    return { accent, bg: '#0e1217', fg: '#e8ebef', base: '#0e1217', empty: '#242b34' }
-  }
-  return { accent, bg: undefined, fg: undefined, base: '#1c2128', empty: '#2b313a' }
-}
+const DARK_BG = '#141416'
+const LIGHT_BG = '#f7f7f9'
 
-// ---------- what the pane draws, as plain data ----------
-
-const quantile = (sorted: number[], p: number): number =>
-  sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ?? 0
-
-const weeksOf = (days: TallyDay[], count: number) => {
-  const lastDay = days[days.length - 1]
-  if (lastDay === undefined) return []
-  const last = toDate(lastDay.date)
-  const end = new Date(last.getTime() + (6 - last.getUTCDay()) * 86400000)
-  const start = new Date(end.getTime() - (count * 7 - 1) * 86400000)
-  const byDate = new Map(days.map(d => [d.date, d]))
-  const active = days.filter(d => d.tokens > 0).map(d => d.tokens).sort((a, b) => a - b)
-  const q0 = quantile(active, 0.25)
-  const q1 = quantile(active, 0.5)
-  const q2 = quantile(active, 0.75)
-  const level = (v: number): number =>
-    v <= 0 ? 0 : v <= q0 ? 1 : v <= q1 ? 2 : v <= q2 ? 3 : 4
-  const weeks: { date: string; n: number; level: number; inRange: boolean }[][] = []
-  for (let w = 0; w < count; w += 1) {
-    const row = []
-    for (let i = 0; i < 7; i += 1) {
-      const d = new Date(start.getTime() + (w * 7 + i) * 86400000)
-      const key = iso(d)
-      const day = byDate.get(key)
-      row.push({
-        date: key,
-        n: d.getUTCDate(),
-        level: day ? level(day.tokens) : 0,
-        inRange: Boolean(day),
-      })
+function paletteFor(cfg: TallySettings, where: 'band' | 'pane'): Palette {
+  const base = ACCENTS[cfg.accent]
+  if (cfg.appearance === 'light') {
+    const accent = mix(base, '#000000', 0.8)
+    return {
+      bg: LIGHT_BG,
+      head: '#efeff3',
+      text: '#1d1d22',
+      dim: '#6b6b76',
+      edge: '#dcdce3',
+      hover: '#e5e5eb',
+      accent,
+      chip: mix(base, LIGHT_BG, 0.24),
+      chipText: '#1d1d22',
+      empty: '#e3e3ea',
+      levels: [0.3, 0.52, 0.76, 1].map(t => mix(accent, LIGHT_BG, t)),
+      knobOff: '#ffffff',
+      trackOff: '#d6d6de',
     }
-    weeks.push(row)
   }
-  return weeks
+  const dark: Palette = {
+    bg: DARK_BG,
+    head: '#1a1a1d',
+    text: '#d4d4d8',
+    dim: '#8b8b93',
+    edge: '#2a2a2f',
+    hover: '#2b2b2f',
+    accent: base,
+    chip: mix(base, DARK_BG, 0.24),
+    chipText: '#f4f4f5',
+    empty: '#232327',
+    levels: [0.28, 0.48, 0.72, 1].map(t => mix(base, DARK_BG, t)),
+    knobOff: '#8b8b93',
+    trackOff: '#2c2c31',
+  }
+  if (cfg.appearance === 'dark' || where === 'band') return dark
+  // The side panel on "Match Claude Code": no ground of its own, see-through greys that read on light or dark.
+  return {
+    ...dark,
+    bg: undefined,
+    head: undefined,
+    text: undefined,
+    edge: '#8b8b9355',
+    hover: '#8b8b9322',
+    empty: '#8b8b9333',
+    levels: ['55', '88', 'bb', 'ff'].map(a => `${base}${a}`),
+    chip: mix(base, DARK_BG, 0.42),
+  }
 }
+
+// ---------- drawings (SVG text; pure, no `$`) ----------
+
+const NS = 'xmlns="http://www.w3.org/2000/svg"'
+const FONT = 'font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif"'
+
+/** The tally mark: a 3 by 3 grid of days, darker for busier ones. */
+function markSvg(p: Palette, isFaded = false): string {
+  const pattern = [
+    [1, 3, 2],
+    [3, 4, 1],
+    [2, 1, 4],
+  ]
+  const cells = pattern
+    .flatMap((row, r) =>
+      row.map((lvl, c) => `<rect x="${1 + c * 5}" y="${1 + r * 5}" width="4" height="4" rx="1.1" fill="${p.levels[lvl - 1] ?? p.accent}"/>`),
+    )
+    .join('')
+  return `<svg ${NS} width="16" height="16" viewBox="0 0 16 16"><g opacity="${isFaded ? 0.45 : 1}">${cells}</g></svg>`
+}
+
+function ringSvg(frac: number, color: string, track: string): string {
+  const f = Math.max(0, Math.min(1, frac))
+  const c = 2 * Math.PI * 6
+  return `<svg ${NS} width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="${track}" stroke-width="2.2"/><circle cx="8" cy="8" r="6" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 8 8)"/></svg>`
+}
+
+function refreshSvg(color: string, isSpinning: boolean): string {
+  const css = isSpinning
+    ? '<style>.r{transform-origin:7px 7px;animation:r .9s linear infinite}@keyframes r{to{transform:rotate(360deg)}}</style>'
+    : ''
+  return `<svg ${NS} width="14" height="14" viewBox="0 0 14 14">${css}<g class="r" fill="none" stroke="${color}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11.9 7.2A4.9 4.9 0 1 1 10.4 3.4"/><path d="M11.2 1.6V4.3H8.5"/></g></svg>`
+}
+
+/** A cog of seven teeth, drawn, so it is the same in every font. */
+function cogSvg(color: string): string {
+  const teeth = 7
+  const step = (2 * Math.PI) / teeth
+  const pt = (a: number, r: number) => `${(7 + r * Math.cos(a)).toFixed(2)},${(7 + r * Math.sin(a)).toFixed(2)}`
+  const pts: string[] = []
+  for (let i = 0; i < teeth; i += 1) {
+    const a = i * step - Math.PI / 2
+    pts.push(pt(a - step * 0.36, 4.7), pt(a - step * 0.18, 6.2), pt(a + step * 0.18, 6.2), pt(a + step * 0.36, 4.7))
+  }
+  return `<svg ${NS} width="14" height="14" viewBox="0 0 14 14"><g fill="none" stroke="${color}" stroke-width="1.3" stroke-linejoin="round"><path d="M${pts.join('L')}Z"/><circle cx="7" cy="7" r="1.9"/></g></svg>`
+}
+
+/** Four bars: the details. */
+function chartIconSvg(color: string, isOpen: boolean): string {
+  const fill = isOpen ? color : 'none'
+  return `<svg ${NS} width="14" height="14" viewBox="0 0 14 14"><g fill="${fill}" stroke="${color}" stroke-width="1.2" stroke-linejoin="round"><rect x="1.6" y="7.4" width="2.4" height="5" rx=".6"/><rect x="5.8" y="3.4" width="2.4" height="9" rx=".6"/><rect x="10" y="5.6" width="2.4" height="6.8" rx=".6"/></g></svg>`
+}
+
+function switchSvg(isOn: boolean, p: Palette): string {
+  const track = isOn ? p.accent : p.trackOff
+  const knob = isOn ? '#ffffff' : p.knobOff
+  return `<svg ${NS} width="26" height="15" viewBox="0 0 26 15"><rect x=".5" y=".5" width="25" height="14" rx="7" fill="${track}" stroke="${isOn ? p.accent : p.edge}"/><circle cx="${isOn ? 18.5 : 7.5}" cy="7.5" r="5" fill="${knob}"/></svg>`
+}
+
+function swatchSvg(color: string, isPicked: boolean, ring: string): string {
+  const outer = isPicked ? `<circle cx="9" cy="9" r="8" fill="none" stroke="${ring}" stroke-width="1.5"/>` : ''
+  return `<svg ${NS} width="18" height="18" viewBox="0 0 18 18">${outer}<circle cx="9" cy="9" r="5.6" fill="${color}"/></svg>`
+}
+
+function dotsSvg(color: string): string {
+  const dot = (cx: number, delay: number) =>
+    `<circle cx="${cx}" cy="5" r="2" fill="${color}" style="animation:b 1.2s ${delay}s ease-in-out infinite"/>`
+  return `<svg ${NS} width="22" height="10" viewBox="0 0 22 10"><style>@keyframes b{0%,100%{opacity:.25}50%{opacity:1}}</style>${dot(4, 0)}${dot(11, 0.18)}${dot(18, 0.36)}</svg>`
+}
+
+type IconKind = 'model' | 'recap' | 'bar' | 'accent' | 'appearance' | 'size' | 'range'
+
+function iconSvg(kind: IconKind, color: string): string {
+  const shapes: Record<IconKind, string> = {
+    model: '<path d="M7 1.6 8.3 5.7 12.4 7 8.3 8.3 7 12.4 5.7 8.3 1.6 7 5.7 5.7Z"/>',
+    recap: '<path d="M2.2 3.6H11.8M2.2 7H11.8M2.2 10.4H8"/>',
+    bar: '<rect x="1.8" y="3" width="10.4" height="4.4" rx="1.6"/><path d="M1.8 10.6H12.2"/>',
+    accent: '<path d="M7 1.8C9.4 4.6 10.8 6.6 10.8 8.4A3.8 3.8 0 0 1 3.2 8.4C3.2 6.6 4.6 4.6 7 1.8Z"/>',
+    appearance: `<circle cx="7" cy="7" r="5"/><path d="M7 2V12A5 5 0 0 0 7 2Z" fill="${color}"/>`,
+    size: '<path d="M2 4.4H12M2 9.6H8.4"/>',
+    range: '<path d="M3 11.6V7.4M7 11.6V3M11 11.6V5.6"/>',
+  }
+  return `<svg ${NS} width="14" height="14" viewBox="0 0 14 14"><g fill="none" stroke="${color}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${shapes[kind]}</g></svg>`
+}
+
+/** The bar's little chart: one bar a day, the peak and today in full colour. */
+function sparkSvg(values: number[], p: Palette, width: number, height: number): string {
+  const n = Math.max(1, values.length)
+  const gap = n > 20 ? 1 : 2
+  const bw = Math.max(1, (width - gap * (n - 1)) / n)
+  const max = Math.max(1, ...values)
+  const peak = values.indexOf(max)
+  const bars = values
+    .map((v, i) => {
+      const x = (i * (bw + gap)).toFixed(2)
+      if (v <= 0) return `<rect x="${x}" y="${height - 2}" width="${bw.toFixed(2)}" height="2" rx="1" fill="${p.empty}"/>`
+      const h = Math.max(2.5, (v / max) * height)
+      const isLoud = i === peak || i === n - 1
+      return `<rect x="${x}" y="${(height - h).toFixed(2)}" width="${bw.toFixed(2)}" height="${h.toFixed(2)}" rx="${Math.min(1.5, bw / 2).toFixed(2)}" fill="${isLoud ? p.accent : (p.levels[1] ?? p.accent)}"/>`
+    })
+    .join('')
+  return `<svg ${NS} width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${bars}</svg>`
+}
+
+function hbarSvg(frac: number, color: string, track: string, width: number, height = 8): string {
+  const f = Math.max(0, Math.min(1, frac))
+  const w = f <= 0 ? 0 : Math.max(height, f * width)
+  const r = height / 2
+  const bar = w > 0 ? `<rect width="${w.toFixed(2)}" height="${height}" rx="${r}" fill="${color}"/>` : ''
+  return `<svg ${NS} width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" rx="${r}" fill="${track}"/>${bar}</svg>`
+}
+
+const quantile = (sorted: number[], q: number): number =>
+  sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0
+
+/** Busy-ness from 0 (none) to 4, by quartiles of the active days. */
+function levelsOf(days: TallyDay[]): (tokens: number) => number {
+  const active = days.filter(d => d.tokens > 0).map(d => d.tokens).sort((a, b) => a - b)
+  const q = [0.25, 0.5, 0.75].map(x => quantile(active, x))
+  return v => (v <= 0 ? 0 : v <= (q[0] ?? 0) ? 1 : v <= (q[1] ?? 0) ? 2 : v <= (q[2] ?? 0) ? 3 : 4)
+}
+
+/** The activity calendar: weeks as columns, Sunday on top, months along the top, a legend under it. */
+function calendarSvg(days: TallyDay[], weeks: number, p: Palette): { svg: string; width: number; height: number } {
+  const cell = 11
+  const gap = 3
+  const left = 26
+  const top = 16
+  const legend = 20
+  const width = left + weeks * (cell + gap) - gap + 2
+  const height = top + 7 * (cell + gap) - gap + legend
+  const lastDay = days[days.length - 1]
+  if (lastDay === undefined) return { svg: `<svg ${NS} width="${width}" height="${height}"/>`, width, height }
+  const last = toDate(lastDay.date)
+  const end = new Date(last.getTime() + (6 - last.getUTCDay()) * DAY_MS)
+  const start = new Date(end.getTime() - (weeks * 7 - 1) * DAY_MS)
+  const firstData = days[0]?.date ?? lastDay.date
+  const byDate = new Map(days.map(d => [d.date, d.tokens]))
+  const level = levelsOf(days)
+  const parts: string[] = []
+  let shownMonth = -1
+  for (let w = 0; w < weeks; w += 1) {
+    const x = left + w * (cell + gap)
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(start.getTime() + (w * 7 + i) * DAY_MS)
+      const key = iso(d)
+      if (key > lastDay.date) continue
+      const y = top + i * (cell + gap)
+      const tokens = byDate.get(key)
+      const lvl = tokens === undefined ? 0 : level(tokens)
+      const fill = lvl === 0 ? p.empty : (p.levels[lvl - 1] ?? p.accent)
+      const opacity = key < firstData ? 0.45 : 1
+      const ring = key === lastDay.date ? ` stroke="${p.accent}" stroke-width="1.2"` : ''
+      parts.push(`<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="2.6" fill="${fill}" opacity="${opacity}"${ring}><title>${dayLabel(key)}: ${short(tokens ?? 0)} tokens</title></rect>`)
+      if (i === 0 && d.getUTCDate() <= 7 && d.getUTCMonth() !== shownMonth && w < weeks - 1) {
+        shownMonth = d.getUTCMonth()
+        parts.push(`<text x="${x}" y="${top - 5}" ${FONT} font-size="9.5" fill="${p.dim}">${MONTHS[shownMonth]}</text>`)
+      }
+    }
+  }
+  for (const [i, name] of [[1, 'Mon'], [3, 'Wed'], [5, 'Fri']] as const) {
+    parts.push(`<text x="0" y="${top + i * (cell + gap) + cell - 2}" ${FONT} font-size="9" fill="${p.dim}">${name}</text>`)
+  }
+  const ly = height - 11
+  const lx = Math.max(left, width - (5 * (cell + gap) + 54))
+  parts.push(`<text x="${lx}" y="${ly + 9}" ${FONT} font-size="9" fill="${p.dim}">Less</text>`)
+  ;[p.empty, ...p.levels].forEach((c, i) =>
+    parts.push(`<rect x="${lx + 24 + i * (cell + gap)}" y="${ly}" width="${cell}" height="${cell}" rx="2.6" fill="${c}"/>`),
+  )
+  parts.push(`<text x="${lx + 24 + 5 * (cell + gap) + 2}" y="${ly + 9}" ${FONT} font-size="9" fill="${p.dim}">More</text>`)
+  return { svg: `<svg ${NS} width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${parts.join('')}</svg>`, width, height }
+}
+
+/** Tokens per day: a column a day, a dashed guide at the average of active days, the peak named, dates under it. */
+function dailySvg(days: TallyDay[], p: Palette, width: number, height: number): string {
+  const n = Math.max(1, days.length)
+  const bottom = 16
+  const topPad = 14
+  const plotH = height - bottom - topPad
+  const gap = n > 45 ? 1 : 2
+  const bw = Math.max(1.5, (width - gap * (n - 1)) / n)
+  const max = Math.max(1, ...days.map(d => d.tokens))
+  const active = days.filter(d => d.tokens > 0)
+  const avg = active.length ? active.reduce((a, d) => a + d.tokens, 0) / active.length : 0
+  let peak = 0
+  days.forEach((d, i) => {
+    if (d.tokens > (days[peak]?.tokens ?? 0)) peak = i
+  })
+  const base = topPad + plotH
+  const parts: string[] = [`<line x1="0" x2="${width}" y1="${base + 0.5}" y2="${base + 0.5}" stroke="${p.edge}"/>`]
+  days.forEach((d, i) => {
+    const x = i * (bw + gap)
+    if (d.tokens <= 0) {
+      parts.push(`<rect x="${x.toFixed(2)}" y="${base - 2}" width="${bw.toFixed(2)}" height="2" rx="1" fill="${p.empty}"/>`)
+      return
+    }
+    const h = Math.max(3, (d.tokens / max) * plotH)
+    const fill = i === peak ? p.accent : (p.levels[2] ?? p.accent)
+    parts.push(`<rect x="${x.toFixed(2)}" y="${(base - h).toFixed(2)}" width="${bw.toFixed(2)}" height="${h.toFixed(2)}" rx="${Math.min(2, bw / 2).toFixed(2)}" fill="${fill}"><title>${dayLabel(d.date)}: ${short(d.tokens)} tokens</title></rect>`)
+  })
+  if (avg > 0) {
+    const ay = (base - (avg / max) * plotH).toFixed(1)
+    parts.push(`<line x1="0" x2="${width}" y1="${ay}" y2="${ay}" stroke="${p.dim}" stroke-opacity=".6" stroke-dasharray="3 3"/>`)
+  }
+  const peakDay = days[peak]
+  if (peakDay && peakDay.tokens > 0) {
+    const px = Math.min(width - 34, Math.max(0, peak * (bw + gap) + bw / 2 - 14))
+    parts.push(`<text x="${px.toFixed(1)}" y="10" ${FONT} font-size="9.5" font-weight="600" fill="${p.accent}">${short(peakDay.tokens)}</text>`)
+  }
+  const dateAt = (i: number, anchor: 'start' | 'middle' | 'end') => {
+    const d = days[i]
+    if (!d) return ''
+    const x = anchor === 'start' ? 0 : anchor === 'end' ? width : i * (bw + gap) + bw / 2
+    return `<text x="${x.toFixed(1)}" y="${height - 3}" text-anchor="${anchor}" ${FONT} font-size="9.5" fill="${p.dim}">${dayLabel(d.date)}</text>`
+  }
+  parts.push(dateAt(0, 'start'), n > 10 ? dateAt(Math.floor((n - 1) / 2), 'middle') : '', dateAt(n - 1, 'end'))
+  return `<svg ${NS} width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${parts.join('')}</svg>`
+}
+
+const seriesColor = (p: Palette, i: number): string =>
+  i === 0 ? p.accent : (['#e3a75a', '#9d8fd6', '#6cc08a', '#8a94a3', '#d97a7a'][(i - 1) % 5] ?? p.dim)
+
+// ---------- the terminal's text versions ----------
 
 const SPARK = '▁▂▃▄▅▆▇█'
 const sparkline = (days: TallyDay[]): string => {
@@ -278,18 +535,499 @@ const refresh = async ($: EngineInterface): Promise<void> => {
   }
 }
 
-// ---------- the module ----------
-
 async function save($: EngineInterface, next: TallySettings): Promise<void> {
   await update($, settings, () => next)
   await $.store.set('settings', next)
 }
 
+// ---------- the views both places share ----------
+
+type Site = RenderInput<'Pane'> | RenderInput<'AbovePrompt'>
+
+/** Text colour props: the palette's colour, or Claude Code's own where the palette has none. */
+const ink = (p: Palette) => (p.text !== undefined ? { color: p.text } : {})
+const faint = (p: Palette) => (p.text !== undefined ? { color: p.dim } : { dimColor: true as const })
+
+/** Settings: icon rows with switches, swatches and pickers. `k` keeps the bar's keys apart from the panel's. */
+async function settingsView($: EngineInterface, e: Site, k: string) {
+  const els = $.ui.resolve(e)
+  const { Box, Text, Button, Select } = els
+  const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined
+  const cfg = await read($, settings)
+  const p = paletteFor(cfg, k === '' ? 'pane' : 'band')
+  const compact = cfg.density === 'compact'
+  const set = (patch: Partial<TallySettings>) => save($, { ...cfg, ...patch })
+
+  const overlay = (key: string, cells: number, onPress: () => unknown) => (
+    <Box position="absolute" top={0} bottom={0} left={0} right={0} alignItems="center" justifyContent="center">
+      <Button key={key} plain label={' '.repeat(cells)} onPress={onPress} />
+    </Box>
+  )
+
+  const heading = (title: string, hint?: string) => (
+    <Box flexDirection="column" marginTop={compact ? 0 : 1}>
+      <Text bold color={p.accent}>{title.toUpperCase()}</Text>
+      {hint !== undefined && !compact && <Text {...faint(p)}>{hint}</Text>}
+    </Box>
+  )
+
+  const row = (key: string, icon: IconKind, label: string, control: unknown) => (
+    <Box key={`${k}row-${key}`} flexDirection="row" alignItems="center" paddingX={1}
+      hover={{ scope: `${k}row-${key}`, backgroundColor: p.hover }}>
+      {Svg ? (
+        <Box flexShrink={0} marginRight={1} alignItems="center">
+          <Svg source={iconSvg(icon, p.dim)} alt="" width={14} height={14} />
+        </Box>
+      ) : null}
+      <Box flexGrow={1} flexShrink={1} minWidth={0}>
+        <Text {...ink(p)} wrap="truncate">{label}</Text>
+      </Box>
+      <Box flexShrink={0} flexDirection="row" alignItems="center">{control as never}</Box>
+    </Box>
+  )
+
+  const toggle = (key: string, isOn: boolean, onPress: () => unknown) =>
+    Svg ? (
+      <Box position="relative" flexDirection="row" alignItems="center" paddingX={1}>
+        <Svg source={switchSvg(isOn, p)} alt={isOn ? 'On' : 'Off'} width={26} height={15} />
+        {overlay(key, 5, onPress)}
+      </Box>
+    ) : (
+      <Button key={key} label={isOn ? 'On' : 'Off'} variant={isOn ? 'primary' : undefined} onPress={onPress} />
+    )
+
+  const accents = Svg ? (
+    <Box flexDirection="row" alignItems="center" gap={1}>
+      {(Object.keys(ACCENTS) as TallySettings['accent'][]).map(name => (
+        <Box key={`${k}sw-${name}`} position="relative" alignItems="center" justifyContent="center" paddingX={1}
+          hover={{ scope: `${k}sw-${name}`, backgroundColor: p.hover }}>
+          <Svg source={swatchSvg(ACCENTS[name], cfg.accent === name, p.text ?? p.dim)} alt={ACCENT_NAMES[name]} width={18} height={18} />
+          {overlay(`${k}accent-${name}`, 3, () => set({ accent: name }))}
+        </Box>
+      ))}
+      <Text {...faint(p)}>{ACCENT_NAMES[cfg.accent]}</Text>
+    </Box>
+  ) : (
+    <Select
+      key={`${k}accent`}
+      value={cfg.accent}
+      options={(Object.keys(ACCENTS) as TallySettings['accent'][]).map(v => ({ value: v, label: ACCENT_NAMES[v] }))}
+      onSelect={v => set({ accent: v as TallySettings['accent'] })}
+    />
+  )
+
+  const chips = (
+    <Box flexDirection="row" flexWrap="wrap" gap={1} paddingX={1}>
+      {STAT_LABELS.map(([key, label]) => {
+        const isOn = cfg.show[key]
+        const flip = () => save($, { ...cfg, show: { ...cfg.show, [key]: !isOn } })
+        if (!Svg) {
+          return <Button key={`${k}show-${key}`} label={`${isOn ? '●' : '○'} ${label}`} onPress={flip} />
+        }
+        return (
+          <Box key={`${k}chip-${key}`} position="relative" flexDirection="row" paddingX={1}
+            backgroundColor={isOn ? p.chip : undefined}
+            hover={{ scope: `${k}chip-${key}`, backgroundColor: isOn ? p.accent : p.hover }}>
+            <Text color={isOn ? p.chipText : p.dim}>{`${isOn ? '✓' : '+'} ${label}`}</Text>
+            {overlay(`${k}show-${key}`, label.length + 2, flip)}
+          </Box>
+        )
+      })}
+    </Box>
+  )
+
+  return (
+    <Box key={`${k}settings`} flexDirection="column">
+      {heading('Update', 'Reading your logs runs on this computer and uses no tokens. A model only writes the short recap.')}
+      {row('model', 'model', 'Recap written by',
+        <Select
+          key={`${k}model`}
+          value={cfg.model}
+          options={[
+            { value: 'haiku', label: 'Haiku 5.5 · cheapest' },
+            { value: 'sonnet', label: 'Sonnet 5.5' },
+          ]}
+          onSelect={v => set({ model: v as TallySettings['model'] })}
+        />)}
+      {row('recap', 'recap', 'Write a recap after each update', toggle(`${k}recap`, cfg.recap, () => set({ recap: !cfg.recap })))}
+      {row('band', 'bar', 'Show the bar above the prompt', toggle(`${k}band`, cfg.band, () => set({ band: !cfg.band })))}
+      {heading('Look')}
+      {row('accent', 'accent', 'Accent', accents)}
+      {row('appearance', 'appearance', 'Background',
+        <Select
+          key={`${k}appearance`}
+          value={cfg.appearance}
+          options={[
+            { value: 'auto', label: 'Match Claude Code' },
+            { value: 'dark', label: 'Dark' },
+            { value: 'light', label: 'Light' },
+          ]}
+          onSelect={v => set({ appearance: v as TallySettings['appearance'] })}
+        />)}
+      {row('density', 'size', 'Spacing',
+        <Select
+          key={`${k}density`}
+          value={cfg.density}
+          options={[
+            { value: 'comfortable', label: 'Comfortable' },
+            { value: 'compact', label: 'Compact' },
+          ]}
+          onSelect={v => set({ density: v as TallySettings['density'] })}
+        />)}
+      {row('chartDays', 'range', 'Chart shows',
+        <Select
+          key={`${k}chartDays`}
+          value={cfg.chartDays}
+          options={[
+            { value: '14', label: 'Last 14 days' },
+            { value: '30', label: 'Last 30 days' },
+            { value: '60', label: 'Last 60 days' },
+            { value: '90', label: 'Last 90 days' },
+          ]}
+          onSelect={v => set({ chartDays: v as TallySettings['chartDays'] })}
+        />)}
+      {heading('Stats shown', 'Press one to show or hide it.')}
+      {chips}
+      <Box marginTop={compact ? 0 : 1} paddingX={1}>
+        <Button key={`${k}reset`} plain dimColor label="Reset to defaults" onPress={() => save($, DEFAULTS)} />
+      </Box>
+    </Box>
+  )
+}
+
+/** The numbers: recap, tiles, calendar, tokens per day, by model and by project. */
+async function detailsView($: EngineInterface, e: Site, k: string, columns: number, isBrief: boolean) {
+  const els = $.ui.resolve(e)
+  const { Box, Text } = els
+  const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined
+  const cfg = await read($, settings)
+  const u = await read($, ui)
+  const st = await read($, stats)
+  const now = await $.clock.now()
+  const p = paletteFor(cfg, k === '' ? 'pane' : 'band')
+  const compact = cfg.density === 'compact'
+  const cols = Math.max(30, columns)
+  const px = Math.round((cols - 4) * CELL_PX)
+
+  if (st === null) {
+    return (
+      <Box key={`${k}empty`} flexDirection="column" paddingX={1}>
+        <Text {...ink(p)}>No usage has been read yet.</Text>
+        <Text {...faint(p)}>Press Update to read your Claude Code logs. It stays on this computer.</Text>
+      </Box>
+    )
+  }
+
+  const s = st.summary
+  const tiles: [TallyStatKey, string, string, string][] = [
+    ['tokens', 'Total tokens', short(s.tokens), `${pct(s.cache_read / Math.max(1, s.tokens))} cache reads`],
+    ['cost', 'Est. API cost', usd(s.cost_usd), `${usd(s.cost_usd / Math.max(1, s.active_days))} per active day`],
+    ['carbon', 'Carbon (rough)', `${co2(s.co2_kg)} CO₂e`, `${co2(s.co2_kg_low)} to ${co2(s.co2_kg_high)}`],
+    ['water', 'Water (rough)', water(s.water_l), `${water(s.water_l_low)} to ${water(s.water_l_high)}`],
+    ['messages', 'Messages', commas(s.messages), `${commas(s.replies)} replies`],
+    ['active', 'Active days', String(s.active_days), `of ${s.span_days} days`],
+    ['streak', 'Streak', `${s.current_streak} days`, `longest ${s.longest_streak}`],
+  ]
+  const shownTiles = tiles.filter(([key]) => cfg.show[key])
+  const tileW = compact ? 17 : 21
+
+  const card = (key: string, title: string, body: unknown, hint?: string) => (
+    <Box key={`${k}card-${key}`} flexDirection="column" marginTop={compact ? 0 : 1}
+      borderStyle="round" borderColor={p.edge} backgroundColor={p.head} paddingX={1}>
+      <Box flexDirection="row" justifyContent="space-between">
+        <Text bold {...ink(p)}>{title}</Text>
+        {hint !== undefined && !compact ? <Text {...faint(p)} wrap="truncate">{hint}</Text> : null}
+      </Box>
+      {body as never}
+    </Box>
+  )
+
+  const calendar = () => {
+    if (!Svg) {
+      return <Text color={p.accent}>{sparkline(st.days.slice(-Math.min(cols - 6, 84)))}</Text>
+    }
+    const weeks = Math.max(8, Math.min(isBrief ? 26 : 53, Math.floor((px - 34) / 14)))
+    const cal = calendarSvg(st.days, weeks, p)
+    return (
+      <Box marginTop={1}>
+        <Svg source={cal.svg} alt={`Activity calendar, the last ${weeks} weeks`} width={cal.width} height={cal.height} />
+      </Box>
+    )
+  }
+
+  const perDay = () => {
+    const tail = st.days.slice(-Number(cfg.chartDays))
+    const first = tail[0]
+    const lastOne = tail[tail.length - 1]
+    if (first === undefined || lastOne === undefined) return <Text {...faint(p)}>No days yet.</Text>
+    const peak = tail.reduce((a, d) => (d.tokens > a.tokens ? d : a), first)
+    const activeTail = tail.filter(d => d.tokens > 0)
+    const avg = activeTail.length ? activeTail.reduce((a, d) => a + d.tokens, 0) / activeTail.length : 0
+    const caption = `Peak ${short(peak.tokens)} on ${DOW[toDate(peak.date).getUTCDay()] ?? ''}, ${dayLabel(peak.date)} · average ${short(avg)} per active day`
+    const w = Math.min(px - 8, 760)
+    return (
+      <Box flexDirection="column">
+        {Svg ? (
+          <Box marginTop={1}>
+            <Svg source={dailySvg(tail, p, w, isBrief ? 76 : 104)} alt={`Tokens per day, the last ${tail.length} days`} width={w} height={isBrief ? 76 : 104} />
+          </Box>
+        ) : (
+          <Text color={p.accent}>{sparkline(tail.slice(-(cols - 6)))}</Text>
+        )}
+        <Text {...faint(p)}>{caption}</Text>
+      </Box>
+    )
+  }
+
+  const rowsView = (kind: string, rows: TallyRow[], isColored: boolean) => {
+    const max = Math.max(1, ...rows.map(r => r.tokens))
+    const total = Math.max(1, rows.reduce((a, r) => a + r.tokens, 0))
+    const nameW = Math.min(22, Math.max(12, Math.floor(cols * 0.26)))
+    const barCells = Math.max(8, Math.min(28, cols - nameW - 30))
+    const showFoot = !compact && !isBrief && (cfg.show.carbon || cfg.show.water)
+    return (
+      <Box flexDirection="column" marginTop={1}>
+        {rows.map((r, i) => {
+          const color = isColored ? seriesColor(p, i) : p.accent
+          const foot = [cfg.show.carbon ? `~${co2(r.co2_kg)} CO₂e` : '', cfg.show.water ? `~${water(r.water_l)} water` : '']
+            .filter(Boolean)
+            .join(' · ')
+          return (
+            <Box key={`${k}${kind}-${i}`} flexDirection="column" hover={{ scope: `${k}${kind}-${i}`, backgroundColor: p.hover }}>
+              <Box flexDirection="row" alignItems="center">
+                <Box width={nameW} flexShrink={0}>
+                  <Text {...ink(p)} wrap="truncate">{clip(r.name, nameW - 1)}</Text>
+                </Box>
+                {Svg ? (
+                  <Box flexShrink={0} marginRight={1} alignItems="center">
+                    <Svg source={hbarSvg(r.tokens / max, color, p.empty, Math.round(barCells * CELL_PX))} alt={`${pct(r.tokens / total)} of tokens`}
+                      width={Math.round(barCells * CELL_PX)} height={8} />
+                  </Box>
+                ) : (
+                  <Text color={color}>{`${'█'.repeat(Math.max(1, Math.round((r.tokens / max) * barCells)))} `}</Text>
+                )}
+                <Text bold {...ink(p)}>{short(r.tokens).padStart(6)}</Text>
+                <Text {...faint(p)}>{`  ${pct(r.tokens / total).padStart(6)}`}</Text>
+                {cfg.show.cost ? <Text {...faint(p)}>{`  ${usd(r.cost_usd)}`}</Text> : null}
+              </Box>
+              {showFoot && foot !== '' ? <Text {...faint(p)}>{`${' '.repeat(nameW)}${foot}`}</Text> : null}
+            </Box>
+          )
+        })}
+      </Box>
+    )
+  }
+
+  const stamp = st.generated.replace('T', ' ').slice(0, 16)
+  const ageMs = now - Date.parse(st.generated)
+
+  return (
+    <Box key={`${k}details`} flexDirection="column">
+      {u.recap !== '' ? (
+        <Box key={`${k}recap`} flexDirection="row" marginTop={compact ? 0 : 1} paddingX={1}
+          borderStyle="round" borderColor={p.accent} backgroundColor={p.head}>
+          <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+            <Text {...ink(p)}>{u.recap}</Text>
+            <Text {...faint(p)}>Recap by {u.recapBy}</Text>
+          </Box>
+        </Box>
+      ) : null}
+      {shownTiles.length > 0 ? (
+        <Box key={`${k}tiles`} flexDirection="row" flexWrap="wrap" marginTop={compact ? 0 : 1}>
+          {shownTiles.map(([key, label, big, sub]) => (
+            <Box key={`${k}tile-${key}`} flexDirection="column" borderStyle="round" borderColor={p.edge}
+              backgroundColor={p.head} paddingX={1} marginRight={1} width={tileW}
+              hover={{ scope: `${k}tile-${key}`, borderColor: p.accent }}>
+              <Text {...faint(p)} wrap="truncate">{label}</Text>
+              <Text bold color={key === 'tokens' ? p.accent : p.text}>{big}</Text>
+              {!compact ? <Text {...faint(p)} wrap="truncate">{sub}</Text> : null}
+            </Box>
+          ))}
+        </Box>
+      ) : null}
+      {cfg.show.calendar ? card('calendar', 'Activity', calendar(), 'darker means more tokens') : null}
+      {cfg.show.perday ? card('perday', 'Tokens per day', perDay(), `last ${cfg.chartDays} days`) : null}
+      {cfg.show.models
+        ? card('models', 'By model', rowsView('m', isBrief ? st.models.slice(0, 5) : st.models, true), `subagents ran ${short(s.subagent_tokens)}`)
+        : null}
+      {cfg.show.projects
+        ? card('projects', 'By project', rowsView('p', topRows(st.projects, isBrief ? 5 : 8), false), 'by session folder')
+        : null}
+      <Box marginTop={compact ? 0 : 1} paddingX={1}>
+        <Text {...faint(p)} wrap="truncate">
+          {`Updated ${stamp} (${ago(ageMs)})${ageMs > 2 * DAY_MS ? ', press Update' : ''} · ${st.files_scanned} log files · cost, carbon and water are estimates`}
+        </Text>
+      </Box>
+    </Box>
+  )
+}
+
+// ---------- the bar above the prompt ----------
+
+async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
+  const els = $.ui.resolve(e)
+  const { Box, Text, Button } = els
+  const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined
+  const cfg = await read($, settings)
+  const u = await read($, ui)
+  const st = await read($, stats)
+  const now = await $.clock.now()
+  const p = paletteFor(cfg, 'band')
+  const s = st?.summary
+  const days = st?.days ?? []
+  const todayRow = days[days.length - 1]
+  const recent = days.slice(-14)
+  const cols = e.props.bodyColumns
+
+  const doUpdate = () => {
+    if (!u.isBusy) void refresh($)
+  }
+  const openPanel = (which: 'details' | 'settings') =>
+    update($, ui, x => ({ ...x, panel: x.panel === which ? ('none' as const) : which }))
+
+  const detail = u.isBusy
+    ? 'Reading your Claude Code logs'
+    : u.error !== ''
+      ? u.error
+      : st === null || s === undefined
+        ? 'No usage read yet. Press the arrow to read your logs; nothing leaves this computer.'
+        : [
+            todayRow && todayRow.date === s.today ? `today ${short(todayRow.tokens)}` : 'nothing yet today',
+            cfg.show.carbon ? `${co2(s.co2_kg)} CO₂e` : '',
+            cfg.show.water ? `${water(s.water_l)} water` : '',
+            `updated ${ago(now - Date.parse(st.generated))}`,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+
+  const panel =
+    u.panel === 'settings'
+      ? await settingsView($, e, 'band-')
+      : u.panel === 'details'
+        ? await detailsView($, e, 'band-', cols - 2, true)
+        : null
+
+  const panelBox =
+    panel !== null ? (
+      <Box key="tally-panel" flexDirection="column" marginTop={1} paddingX={0}>
+        {panel}
+        <Box flexDirection="row" marginTop={1} gap={2}>
+          <Button key="band-open" plain label="Open the full panel" onPress={() => $.ui.open({ id: PANE, title: 'tokentally' })} />
+          <Button key="band-close" plain dimColor label="Close" onPress={() => update($, ui, x => ({ ...x, panel: 'none' as const }))} />
+        </Box>
+      </Box>
+    ) : null
+
+  // ----- terminal: words and plain buttons -----
+  if (!Svg) {
+    return (
+      <Box key="tally" flexDirection="column" paddingX={1} backgroundColor={p.bg} borderStyle="round" borderColor={p.edge}>
+        <Box flexDirection="row" alignItems="center" gap={1}>
+          <Text bold color={p.accent}>▦</Text>
+          <Text bold color={p.text}>{s ? `${short(s.tokens)} tokens` : 'tokentally'}</Text>
+          {s && cfg.show.cost ? <Text color={p.dim}>{`· ${usd(s.cost_usd)}`}</Text> : null}
+          {s && cfg.show.streak ? <Text color={p.dim}>{`· ${s.current_streak}d streak`}</Text> : null}
+          <Box flexGrow={1} flexShrink={1} minWidth={0}>
+            <Text color={u.error !== '' ? '#e0894f' : p.dim} wrap="truncate">{detail}</Text>
+          </Box>
+          <Button key="band-update" label={u.isBusy ? 'Updating…' : 'Update'} onPress={doUpdate} />
+          <Button key="band-details" variant={u.panel === 'details' ? 'primary' : undefined} label="Details" onPress={() => openPanel('details')} />
+          <Button key="band-settings" variant={u.panel === 'settings' ? 'primary' : undefined} label="Settings" onPress={() => openPanel('settings')} />
+        </Box>
+        {panelBox}
+      </Box>
+    )
+  }
+
+  // ----- desktop: drawn -----
+  const icon = (key: string, art: string, alt: string, isOn: boolean, onPress: () => unknown) => (
+    <Box key={`${key}-icon`} position="relative" alignItems="center" justifyContent="center" paddingX={1}
+      backgroundColor={isOn ? p.hover : undefined} hover={{ scope: key, backgroundColor: p.hover }}>
+      <Svg source={art} alt={alt} width={14} height={14} />
+      <Box position="absolute" top={0} bottom={0} left={0} right={0} alignItems="center" justifyContent="center">
+        <Button key={key} plain label={'   '} onPress={onPress} />
+      </Box>
+    </Box>
+  )
+
+  const streakFrac = s ? s.current_streak / Math.max(1, s.longest_streak) : 0
+  const peakRecent = recent.reduce<TallyDay | undefined>((a, d) => (a === undefined || d.tokens > a.tokens ? d : a), undefined)
+
+  return (
+    <Box key="tally" position="relative" flexDirection="column" paddingX={1} overflow="hidden"
+      backgroundColor={p.bg} borderStyle="round" borderColor={u.panel !== 'none' ? mix(p.accent, p.bg ?? DARK_BG, 0.45) : p.edge}>
+      <Box key="tally-bar" flexDirection="row" alignItems="center">
+        <Box key="tally-words" position="relative" flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+          <Box flexShrink={0} marginRight={1} alignItems="center">
+            <Svg source={markSvg(p, st === null)} alt="tokentally" width={16} height={16} />
+          </Box>
+          {s ? (
+            <Box flexShrink={0} flexDirection="row">
+              <Text bold color={p.text}>{short(s.tokens)}</Text>
+              <Text color={p.dim}>{' tokens'}</Text>
+              {cfg.show.cost ? <Text color={p.dim}>{`  ·  ${usd(s.cost_usd)}`}</Text> : null}
+            </Box>
+          ) : (
+            <Text bold color={p.text}>tokentally</Text>
+          )}
+          {s && recent.length > 1 ? (
+            <Box key="tally-spark" flexShrink={0} marginLeft={2} paddingX={1} alignItems="center"
+              hover={{ scope: 'tally-spark', backgroundColor: p.hover }}>
+              <Svg source={sparkSvg(recent.map(d => d.tokens), p, 58, 14)} alt="Tokens per day, the last 14 days" width={58} height={14} />
+            </Box>
+          ) : null}
+          {s && cfg.show.streak ? (
+            <Box key="tally-streak" flexShrink={0} marginLeft={1} paddingX={1} flexDirection="row" gap={1} alignItems="center"
+              hover={{ scope: 'tally-streak', backgroundColor: p.hover }}>
+              <Svg source={ringSvg(streakFrac, p.accent, p.empty)} alt={`${s.current_streak} day streak`} width={16} height={16} />
+              <Text color={p.text}>{`${s.current_streak}d`}</Text>
+            </Box>
+          ) : null}
+          <Box key="tally-detail" position="relative" flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} minWidth={8} marginLeft={2}>
+            {u.isBusy ? (
+              <Box flexShrink={0} marginRight={1} alignItems="center">
+                <Svg source={dotsSvg(p.accent)} alt="reading" width={22} height={10} />
+              </Box>
+            ) : null}
+            <Text color={u.error !== '' ? '#e0894f' : p.dim} wrap="truncate">{detail}</Text>
+            {s && peakRecent ? (
+              <Box key="tally-spark-tip" position="absolute" top={0} left={0} right={0} bottom={0} backgroundColor={p.bg}
+                display="none" hover={{ scope: 'tally-spark', display: 'flex' }}>
+                <Text color={p.dim} wrap="truncate">
+                  {`Last 14 days: ${short(recent.reduce((a, d) => a + d.tokens, 0))} · peak ${short(peakRecent.tokens)} on ${dayLabel(peakRecent.date)}`}
+                </Text>
+              </Box>
+            ) : null}
+            {s ? (
+              <Box key="tally-streak-tip" position="absolute" top={0} left={0} right={0} bottom={0} backgroundColor={p.bg}
+                display="none" hover={{ scope: 'tally-streak', display: 'flex' }}>
+                <Text color={p.dim} wrap="truncate">
+                  {`Streak ${s.current_streak} days · longest ${s.longest_streak} · ${s.active_days} active of ${s.span_days}`}
+                </Text>
+              </Box>
+            ) : null}
+          </Box>
+        </Box>
+        <Box minWidth={1} />
+        <Box key="tally-actions" flexShrink={0} flexDirection="row" alignItems="center" marginLeft={1}>
+          <Box position="absolute" top={0} left={0} />
+          {icon('band-update', refreshSvg(u.isBusy ? p.accent : p.text ?? p.dim, u.isBusy), u.isBusy ? 'Updating' : 'Update', false, doUpdate)}
+          {icon('band-details', chartIconSvg(u.panel === 'details' ? p.accent : p.text ?? p.dim, u.panel === 'details'), 'Details', u.panel === 'details', () => openPanel('details'))}
+          {icon('band-settings', cogSvg(u.panel === 'settings' ? p.accent : p.text ?? p.dim), 'Settings', u.panel === 'settings', () => openPanel('settings'))}
+        </Box>
+      </Box>
+      {panelBox}
+    </Box>
+  )
+}
+
+// ---------- the module ----------
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'tokentally',
-      description: 'Open the usage panel. Add "update" to refresh it, or "settings".',
+      description: 'Open the usage panel. Add "update" to refresh it, "settings", or "bar" to show or hide the bar.',
     })
     const storedSettings = (await $.store.get('settings')) as Partial<TallySettings> | undefined
     if (storedSettings) {
@@ -307,6 +1045,11 @@ export const register: Register = on => {
 
   on('command.run', { command: 'tokentally' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
+    if (arg === 'bar') {
+      const cfg = await read($, settings)
+      await save($, { ...cfg, band: !cfg.band })
+      return { text: cfg.band ? 'The tokentally bar is hidden. /tokentally bar brings it back.' : 'The tokentally bar is shown.' }
+    }
     await $.ui.open({ id: PANE, title: 'tokentally' })
     if (arg === 'settings') {
       await update($, ui, u => ({ ...u, view: 'settings' as const }))
@@ -321,313 +1064,62 @@ export const register: Register = on => {
     return { text: 'tokentally opened.' }
   })
 
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const cfg = await read($, settings)
+    if (e.props.hasSurvey || !cfg.band) return next(e)
+
+    return band($, e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Select, Progress } = $.ui.resolve(e)
+    const els = $.ui.resolve(e)
+    const { Box, Text, Button, Progress } = els
+    const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined
     const cfg = await read($, settings)
     const u = await read($, ui)
-    const st = await read($, stats)
-    const now = await $.clock.now()
-    const pal = paletteOf(cfg)
+    const p = paletteFor(cfg, 'pane')
     const compact = cfg.density === 'compact'
-    const cols = Math.max(30, e.props.bodyColumns)
-
-    const setCfg = (patch: Partial<TallySettings>) => save($, { ...cfg, ...patch })
-    const toggle = (key: TallyStatKey) =>
-      save($, { ...cfg, show: { ...cfg.show, [key]: !cfg.show[key] } })
 
     const header = (
-      <Box key="header" flexDirection="row" justifyContent="space-between" marginBottom={compact ? 0 : 1}>
-        <Box flexDirection="row">
-          <Text bold color={pal.accent}>tokentally</Text>
-          <Text dimColor> Claude Code usage</Text>
+      <Box key="header" flexDirection="row" alignItems="center" justifyContent="space-between" marginBottom={compact ? 0 : 1}>
+        <Box flexDirection="row" alignItems="center">
+          {Svg ? (
+            <Box flexShrink={0} marginRight={1} alignItems="center">
+              <Svg source={markSvg(p)} alt="tokentally" width={16} height={16} />
+            </Box>
+          ) : (
+            <Text bold color={p.accent}>{'▦ '}</Text>
+          )}
+          <Text bold {...ink(p)}>tokentally</Text>
+          <Text {...faint(p)}>{'  Claude Code usage'}</Text>
         </Box>
         <Box flexDirection="row" gap={1}>
-          <Button
-            key="update"
-            variant="primary"
-            label={u.isBusy ? 'Updating…' : 'Update'}
+          <Button key="update" variant="primary" label={u.isBusy ? 'Updating…' : 'Update'}
             onPress={() => {
               if (!u.isBusy) void refresh($)
-            }}
-          />
-          <Button
-            key="settings"
-            label={u.view === 'settings' ? '← Back' : '⚙ Settings'}
+            }} />
+          <Button key="settings" label={u.view === 'settings' ? 'Done' : 'Settings'}
             onPress={() =>
               update($, ui, x => ({ ...x, view: x.view === 'settings' ? ('stats' as const) : ('settings' as const) }))
-            }
-          />
+            } />
         </Box>
       </Box>
     )
 
     const status = (
       <Box key="status" flexDirection="column">
-        {u.isBusy && <Progress label="Reading your Claude Code logs" />}
-        {u.error !== '' && <Text color="#e0894f">{u.error}</Text>}
+        {u.isBusy ? <Progress label="Reading your Claude Code logs" /> : null}
+        {u.error !== '' ? <Text color="#e0894f">{u.error}</Text> : null}
       </Box>
     )
 
-    // ----- settings view -----
-    if (u.view === 'settings') {
-      const heading = (t: string, hint?: string) => (
-        <Box flexDirection="column" marginTop={compact ? 0 : 1}>
-          <Text bold>{t}</Text>
-          {hint !== undefined && <Text dimColor>{hint}</Text>}
-        </Box>
-      )
-
-      return (
-        <Box flexDirection="column" paddingX={1} backgroundColor={pal.bg}>
-          {header}
-          {status}
-          {heading(
-            'Update',
-            'Reading your logs happens on this computer and uses no tokens. A model only writes the short recap.',
-          )}
-          <Select
-            key="model"
-            label="Recap written by"
-            value={cfg.model}
-            options={[
-              { value: 'haiku', label: 'Haiku 5.5 (cheapest)' },
-              { value: 'sonnet', label: 'Sonnet 5.5' },
-            ]}
-            onSelect={v => setCfg({ model: v as TallySettings['model'] })}
-          />
-          <Button
-            key="recap"
-            label={`${cfg.recap ? '✓' : '○'} Write a recap after each update`}
-            onPress={() => setCfg({ recap: !cfg.recap })}
-          />
-          {heading('Appearance')}
-          <Select
-            key="accent"
-            label="Accent"
-            value={cfg.accent}
-            options={[
-              { value: 'teal', label: 'Teal' },
-              { value: 'violet', label: 'Violet' },
-              { value: 'orange', label: 'Orange' },
-              { value: 'cherry', label: 'Cherry blossom' },
-            ]}
-            onSelect={v => setCfg({ accent: v as TallySettings['accent'] })}
-          />
-          <Select
-            key="appearance"
-            label="Background"
-            value={cfg.appearance}
-            options={[
-              { value: 'auto', label: 'Match Claude Code' },
-              { value: 'dark', label: 'Dark' },
-              { value: 'light', label: 'Light' },
-            ]}
-            onSelect={v => setCfg({ appearance: v as TallySettings['appearance'] })}
-          />
-          <Select
-            key="density"
-            label="Spacing"
-            value={cfg.density}
-            options={[
-              { value: 'comfortable', label: 'Comfortable' },
-              { value: 'compact', label: 'Compact' },
-            ]}
-            onSelect={v => setCfg({ density: v as TallySettings['density'] })}
-          />
-          <Select
-            key="chartDays"
-            label="Chart shows"
-            value={cfg.chartDays}
-            options={[
-              { value: '14', label: 'Last 14 days' },
-              { value: '30', label: 'Last 30 days' },
-              { value: '60', label: 'Last 60 days' },
-              { value: '90', label: 'Last 90 days' },
-            ]}
-            onSelect={v => setCfg({ chartDays: v as TallySettings['chartDays'] })}
-          />
-          {heading('Stats shown', 'Press one to show or hide it.')}
-          <Box flexDirection="row" flexWrap="wrap" gap={1}>
-            {STAT_LABELS.map(([key, label]) => (
-              <Button
-                key={`show-${key}`}
-                label={`${cfg.show[key] ? '✓' : '○'} ${label}`}
-                onPress={() => toggle(key)}
-              />
-            ))}
-          </Box>
-          <Box marginTop={compact ? 0 : 1}>
-            <Button key="reset" plain label="Reset to defaults" onPress={() => save($, DEFAULTS)} />
-          </Box>
-        </Box>
-      )
-    }
-
-    // ----- stats view -----
-    if (st === null) {
-      return (
-        <Box flexDirection="column" paddingX={1} backgroundColor={pal.bg}>
-          {header}
-          {status}
-          <Text color={pal.fg}>No usage has been read yet.</Text>
-          <Text dimColor>Press Update to read your Claude Code logs. It stays on this computer.</Text>
-        </Box>
-      )
-    }
-
-    const s = st.summary
-    const ageHours = (now - Date.parse(st.generated)) / 3600000
-    const stamp = st.generated.replace('T', ' ').slice(0, 16)
-    const cards: [TallyStatKey, string, string, string][] = [
-      ['tokens', 'Total tokens', short(s.tokens), `${pct(s.cache_read / Math.max(1, s.tokens))} cache reads`],
-      ['cost', 'Est. API cost', usd(s.cost_usd), `${usd(s.cost_usd / Math.max(1, s.active_days))} per active day`],
-      ['carbon', 'Carbon (rough)', `${co2(s.co2_kg)} CO₂e`, `range ${co2(s.co2_kg_low)} to ${co2(s.co2_kg_high)}`],
-      ['water', 'Water (rough)', water(s.water_l), `range ${water(s.water_l_low)} to ${water(s.water_l_high)}`],
-      ['messages', 'Messages', commas(s.messages), `${commas(s.replies)} replies`],
-      ['active', 'Active days', String(s.active_days), `of ${s.span_days} days`],
-      ['streak', 'Streak', `${s.current_streak} days`, `longest ${s.longest_streak}`],
-    ]
-    const shownCards = cards.filter(([k]) => cfg.show[k])
-
-    const section = (title: string, body: RenderChildren, hint?: string) => (
-      <Box flexDirection="column" marginTop={compact ? 0 : 1}>
-        <Text bold color={pal.fg}>{title}</Text>
-        {hint !== undefined && !compact && <Text dimColor>{hint}</Text>}
-        {body}
-      </Box>
-    )
-
-    const calendar = () => {
-      const weeks = weeksOf(st.days, cols >= 66 ? 12 : 8)
-      const level = [pal.empty, ...[0.28, 0.5, 0.74, 1].map(t => mixHex(pal.accent, pal.base, t))]
-
-      return (
-        <Box flexDirection="column">
-          <Box flexDirection="row">
-            {DOW.map(d => (
-              <Text key={d} dimColor>{` ${d.slice(0, 2)}  `}</Text>
-            ))}
-          </Box>
-          {weeks.map(week => (
-            <Box key={week[0]?.date ?? 'week'} flexDirection="row">
-              {week.map(c =>
-                c.inRange ? (
-                  <Text key={c.date} backgroundColor={level[c.level] ?? pal.empty} color={c.level >= 3 ? '#ffffff' : pal.fg}>
-                    {` ${String(c.n).padStart(2)}  `}
-                  </Text>
-                ) : (
-                  <Text key={c.date}>{'     '}</Text>
-                ),
-              )}
-            </Box>
-          ))}
-        </Box>
-      )
-    }
-
-    const perDay = () => {
-      const want = Number(cfg.chartDays)
-      const n = Math.max(7, Math.min(want, cols - 4))
-      const tail = st.days.slice(-n)
-      const first = tail[0]
-      const lastOne = tail[tail.length - 1]
-      if (first === undefined || lastOne === undefined) return <Text dimColor>No days yet.</Text>
-      const peak = tail.reduce((a, d) => (d.tokens > a.tokens ? d : a), first)
-      const activeTail = tail.filter(d => d.tokens > 0)
-      const avg = activeTail.length ? activeTail.reduce((a, d) => a + d.tokens, 0) / activeTail.length : 0
-      const wd = DOW[toDate(peak.date).getUTCDay()] ?? ''
-
-      return (
-        <Box flexDirection="column">
-          <Text color={pal.accent}>{sparkline(tail)}</Text>
-          <Box flexDirection="row" justifyContent="space-between" width={tail.length}>
-            <Text dimColor>{dayLabel(first.date)}</Text>
-            <Text dimColor>{dayLabel(lastOne.date)}</Text>
-          </Box>
-          <Text dimColor>
-            Peak {short(peak.tokens)} on {wd}, {dayLabel(peak.date)} · average {short(avg)} per active day
-          </Text>
-        </Box>
-      )
-    }
-
-    const rowsView = (rows: TallyRow[], colors: boolean) => {
-      const max = Math.max(1, ...rows.map(r => r.tokens))
-      const total = Math.max(1, rows.reduce((a, r) => a + r.tokens, 0))
-      const barW = Math.max(8, Math.min(18, cols - 44))
-      const showFoot = !compact && (cfg.show.carbon || cfg.show.water)
-
-      return (
-        <Box flexDirection="column">
-          {rows.map((r, i) => {
-            const fill = Math.max(1, Math.round((r.tokens / max) * barW))
-            const color = (colors ? MODEL_COLORS[i % MODEL_COLORS.length] : undefined) ?? pal.accent
-
-            return (
-              <Box key={r.name} flexDirection="column">
-                <Box flexDirection="row">
-                  <Text color={pal.fg}>{clip(r.name, 18).padEnd(19)}</Text>
-                  <Text color={color}>{'█'.repeat(fill)}</Text>
-                  <Text dimColor>{'░'.repeat(barW - fill)}</Text>
-                  <Text color={pal.fg}>{` ${short(r.tokens).padStart(6)} ${pct(r.tokens / total).padStart(6)}`}</Text>
-                  {cfg.show.cost && <Text dimColor>{` ~${usd(r.cost_usd)}`}</Text>}
-                </Box>
-                {showFoot && (
-                  <Text dimColor>
-                    {`${' '.repeat(19)}${[
-                      cfg.show.carbon ? `~${co2(r.co2_kg)} CO₂e` : '',
-                      cfg.show.water ? `~${water(r.water_l)} water` : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}`}
-                  </Text>
-                )}
-              </Box>
-            )
-          })}
-        </Box>
-      )
-    }
+    const body = u.view === 'settings' ? await settingsView($, e, '') : await detailsView($, e, '', e.props.bodyColumns - 2, false)
 
     return (
-      <Box flexDirection="column" paddingX={1} backgroundColor={pal.bg}>
+      <Box flexDirection="column" paddingX={1} backgroundColor={p.bg}>
         {header}
         {status}
-        {u.recap !== '' && (
-          <Box flexDirection="column" marginBottom={compact ? 0 : 1}>
-            <Text color={pal.fg}>{u.recap}</Text>
-            <Text dimColor>Recap by {u.recapBy}</Text>
-          </Box>
-        )}
-        {shownCards.length > 0 && (
-          <Box flexDirection="row" flexWrap="wrap">
-            {shownCards.map(([key, label, big, sub]) => (
-              <Box
-                key={key}
-                flexDirection="column"
-                borderStyle="round"
-                borderColor={pal.accent}
-                paddingX={1}
-                marginRight={1}
-                minWidth={compact ? 18 : 24}
-              >
-                <Text dimColor>{label}</Text>
-                <Text bold color={pal.fg}>{big}</Text>
-                {!compact && <Text dimColor>{sub}</Text>}
-              </Box>
-            ))}
-          </Box>
-        )}
-        {cfg.show.calendar && section('Activity calendar', calendar(), 'Darker means more tokens that day.')}
-        {cfg.show.perday && section('Tokens per day', perDay())}
-        {cfg.show.models && section('By model', rowsView(st.models, true), `Subagents ran ${short(s.subagent_tokens)} of all tokens.`)}
-        {cfg.show.projects && section('By project', rowsView(topRows(st.projects, 8), false), "Grouped by the last folder of each session's directory.")}
-        <Box marginTop={compact ? 0 : 1}>
-          <Text dimColor>
-            Updated {stamp}
-            {ageHours > 48 ? ' · over 2 days old, press Update' : ''} · {st.files_scanned} log files · cost, carbon and water are estimates
-          </Text>
-        </Box>
+        {body}
       </Box>
     )
   })

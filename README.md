@@ -4,16 +4,16 @@
 
 # tokentally
 
-**A usage panel for Claude Code.**
+**A usage bar and panel for Claude Code.**
 Tokens, estimated API cost, rough carbon and water, streaks and an activity calendar, read from your own logs.
 
-[Install](#install) · [What the panel shows](#what-the-panel-shows) · [Settings](#settings) · [How the update works](#how-the-update-works) · [How the numbers are made](#how-the-numbers-are-made)
+[Install](#install) · [The bar above the prompt](#the-bar-above-the-prompt) · [What the panel shows](#what-the-panel-shows) · [Settings](#settings) · [How the update works](#how-the-update-works) · [How the numbers are made](#how-the-numbers-are-made)
 
 </div>
 
 ---
 
-`tokentally` is a [Claude Code mod](https://code.claude.com/docs). It opens a pane beside your chat with the numbers from your own session logs: how many tokens you have used, what that would cost at API list prices, a rough carbon and water estimate, your streak, and a calendar of the days you worked.
+`tokentally` is a [Claude Code mod](https://code.claude.com/docs). It puts a bar above the prompt, in the style of other Claude Code mods' bands, and a panel beside your chat. Both show the numbers from your own session logs: how many tokens you have used, what that would cost at API list prices, a rough carbon and water estimate, your streak, and a calendar of the days you worked.
 
 It reads the logs on your computer, with a small Python script. Nothing is uploaded.
 
@@ -30,25 +30,47 @@ Type it at the prompt of a terminal session. Claude Code asks you to add the mar
 | `/tokentally` | Open the panel |
 | `/tokentally update` | Open it and refresh the numbers |
 | `/tokentally settings` | Open it on the settings page |
+| `/tokentally bar` | Show or hide the bar above the prompt |
 
-The first time, the panel is empty. Press **Update**.
+The first time, the bar and the panel are empty. Press refresh on the bar, or **Update** in the panel.
+
+## The bar above the prompt
+
+The bar shows:
+
+- the tally mark;
+- total tokens and estimated API cost;
+- a 14-day mini chart;
+- a streak ring with the day count;
+- a dim line with today's tokens, carbon, water and when it was last updated.
+
+Hover the mini chart to see the last 14 days' total and the peak day. Hover the streak ring to see the streak, your longest streak and your active days.
+
+Three drawn icons sit on the right:
+
+- **Refresh** reads the logs again. It spins while it works.
+- **Details** opens the numbers under the bar: tiles, calendar, tokens per day, by model and by project.
+- **Cog** opens the settings inside the bar.
+
+**Open the full panel** opens the side panel. In a terminal the bar is words, with Update, Details and Settings buttons.
 
 ## What the panel shows
 
 - **Cards:** total tokens, estimated API cost, carbon, water, messages, active days, streak (and your longest).
-- **Activity calendar:** the last 8 to 12 weeks, one cell per day, darker for more tokens.
-- **Tokens per day:** a sparkline over the last 14, 30, 60 or 90 days, with the peak day and your average on active days.
-- **By model** and **By project:** tokens, share, cost, carbon and water for each. Projects are named by the last folder of each session's directory.
+- **Activity calendar:** a drawn heatmap of up to a year, with months and a Less/More legend. One cell per day, darker for more tokens.
+- **Tokens per day:** a drawn bar chart over the last 14, 30, 60 or 90 days, with the peak day and a dashed line for your average on active days.
+- **By model** and **By project:** drawn share bars, with tokens, share, cost, carbon and water for each. Projects are named by the last folder of each session's directory.
 - **A recap:** two plain sentences about the numbers, written by Haiku or Sonnet if you leave that on.
 
 ## Settings
 
-Press **⚙ Settings** in the panel. Everything is kept between sessions.
+Press the cog on the bar, or **Settings** in the panel. Everything is kept between sessions. The accent is picked from colour swatches, and stats are switched on and off with chips.
 
 | Setting | Choices |
 | --- | --- |
 | Recap written by | Haiku 5.5 (the default, cheapest) or Sonnet 5.5 |
 | Write a recap after each update | On or off |
+| Show the bar above the prompt | On (the default) or off |
 | Accent | Teal, violet, orange, cherry blossom |
 | Background | Match Claude Code, dark, light |
 | Spacing | Comfortable or compact |
@@ -94,7 +116,7 @@ claude plugin test .
 python scripts/aggregate.py out.json     # try the log reader alone
 ```
 
-The tests stub the update (log reader, file read, model call) and check the empty state, the recap, the Haiku or Sonnet choice, hiding a stat, and a missing Python.
+The tests stub the update (log reader, file read, model call) and check the empty state, the recap, the Haiku or Sonnet choice, hiding a stat, and a missing Python. They also cover the bar: empty state, refresh, settings in the bar, details, the terminal fallback, and a large-data case at 60 and 110 columns.
 
 ## Not affiliated
 

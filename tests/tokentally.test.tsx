@@ -14,6 +14,20 @@ const PANE = {
   },
 } as const
 
+const BAR = {
+  plugin: 'tokentally',
+  component: 'AbovePrompt',
+  props: {
+    hasSurvey: false,
+    isCollapsed: false,
+    isWorking: false,
+    maxRows: 30,
+    bodyColumns: 110,
+    scroll: { offset: 0, bodyRows: 30 },
+    view: {},
+  },
+} as const
+
 const day = (date: string, tokens: number) => ({
   date,
   tokens,
@@ -79,7 +93,7 @@ const NOW = Date.parse('2026-12-07T10:00:00')
 
 type Stand = (event: string, hook: (...args: any[]) => unknown) => void
 
-const stubUpdate = (on: Stand, asked: string[]) => {
+const stubUpdate = (on: Stand, asked: string[], data: unknown = STATS) => {
   on('clock.now', () => ({ value: NOW }))
   on('store.set', () => ({ value: undefined }))
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
@@ -92,7 +106,7 @@ const stubUpdate = (on: Stand, asked: string[]) => {
       isStderrTruncated: false,
     },
   }))
-  on('fs.read', () => ({ value: JSON.stringify(STATS) }))
+  on('fs.read', () => ({ value: JSON.stringify(data) }))
   on('model.complete', (_, e) => {
     asked.push(String((e as { model?: string }).model))
 
@@ -181,6 +195,83 @@ test('a missing Python is reported, not thrown', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /Python 3 was not found/ })).toBeTruthy()
   await ui.unmount()
 })
+
+test('the bar above the prompt starts empty and fills on its refresh button', async ($, on) => {
+  const asked: string[] = []
+  stubUpdate(on, asked)
+  on('ui.toast', () => ({ value: undefined }))
+
+  const bar = await $.ui.mount({ ...BAR, surface: 'desktop' })
+  expect(await bar.find({ type: 'Text', text: /No usage read yet/ })).toBeTruthy()
+
+  await $.ui.press({ plugin: 'tokentally', key: 'band-update' })
+  expect(await bar.find({ type: 'Text', text: /3\.0M/ })).toBeTruthy()
+  expect(await bar.find({ type: 'Text', text: /2d/ })).toBeTruthy()
+  expect(asked).toEqual(['haiku'])
+  await bar.unmount()
+})
+
+test('the cog opens settings in the bar, and the model pick there is kept', async ($, on) => {
+  const asked: string[] = []
+  stubUpdate(on, asked)
+  on('ui.toast', () => ({ value: undefined }))
+
+  const bar = await $.ui.mount({ ...BAR, surface: 'desktop' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-settings' })
+  expect(await bar.find({ type: 'Select', key: 'band-model' })).toBeTruthy()
+  await $.ui.select({ plugin: 'tokentally', key: 'band-model', value: 'sonnet' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-update' })
+
+  expect(asked).toEqual(['sonnet'])
+  await bar.unmount()
+})
+
+test('the details button opens the numbers under the bar', async ($, on) => {
+  const asked: string[] = []
+  stubUpdate(on, asked)
+  on('ui.toast', () => ({ value: undefined }))
+
+  const bar = await $.ui.mount({ ...BAR, surface: 'desktop' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-update' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-details' })
+  expect(await bar.find({ type: 'Text', text: /Total tokens/ })).toBeTruthy()
+  expect(await bar.find({ type: 'Text', text: /By model/ })).toBeTruthy()
+  await bar.unmount()
+})
+
+test('the terminal gets the bar as words and plain buttons', async ($, on) => {
+  on('clock.now', () => ({ value: NOW }))
+  const bar = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  expect(await bar.find({ type: 'Button', key: 'band-update' })).toBeTruthy()
+  expect(await bar.find({ type: 'Button', key: 'band-settings' })).toBeTruthy()
+  await bar.unmount()
+})
+
+// A year of real use: many days, models and projects, so the bar's tree is as big as it gets.
+const BIG = {
+  ...STATS,
+  days: Array.from({ length: 90 }, (_, i) =>
+    day(new Date(Date.UTC(2026, 8, 9) + i * 86400000).toISOString().slice(0, 10), i % 5 === 0 ? 0 : 1e6 + i * 37000),
+  ),
+  models: Array.from({ length: 6 }, (_, i) => row(`Model ${i}`, 9e8 - i * 1e8)),
+  projects: Array.from({ length: 20 }, (_, i) => row(`project-${i}`, 5e8 - i * 2e7)),
+}
+
+for (const columns of [60, 110]) {
+  test(`the bar's panels still draw with a lot of data, ${columns} columns`, async ($, on) => {
+    const asked: string[] = []
+    stubUpdate(on, asked, BIG)
+    on('ui.toast', () => ({ value: undefined }))
+
+    const bar = await $.ui.mount({ ...BAR, props: { ...BAR.props, bodyColumns: columns }, surface: 'desktop' })
+    await $.ui.press({ plugin: 'tokentally', key: 'band-update' })
+    await $.ui.press({ plugin: 'tokentally', key: 'band-details' })
+    expect(await bar.find({ type: 'Text', text: /By project/ })).toBeTruthy()
+    await $.ui.press({ plugin: 'tokentally', key: 'band-settings' })
+    expect(await bar.find({ type: 'Select', key: 'band-model' })).toBeTruthy()
+    await bar.unmount()
+  })
+}
 
 test('/tokentally update opens the pane and refreshes the numbers', async ($, on) => {
   const asked: string[] = []

@@ -73,11 +73,15 @@ export type TallySettings = {
   appearance: 'auto' | 'dark' | 'light'
   density: 'comfortable' | 'compact'
   chartDays: '14' | '30' | '60' | '90'
+  /** Show the bar above the prompt. */
+  band: boolean
   show: Record<TallyStatKey, boolean>
 }
 
 export type TallyUi = {
   view: 'stats' | 'settings'
+  /** What the bar above the prompt has opened under itself. */
+  panel: 'none' | 'details' | 'settings'
   isBusy: boolean
   error: string
   recap: string
