@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "tokentally",
+  "description": "A usage panel for Claude Code: tokens, estimated API cost, rough carbon and water, streaks and an activity calendar.",
+  "owner": {
+    "name": "Hunter1877",
+    "url": "https://github.com/Hunter1877"
+  },
+  "plugins": [
+    {
+      "name": "tokentally",
+      "description": "A usage panel for Claude Code: tokens, estimated API cost, rough carbon and water, streaks and an activity calendar, read from your own logs. Update on demand, with settings for the look and the stats shown.",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}
