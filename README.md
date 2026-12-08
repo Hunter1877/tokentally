@@ -7,7 +7,7 @@
 A usage bar and panel for Claude Code.
 It shows tokens, estimated API cost, rough carbon and water, streaks and an activity calendar, all read from your own logs.
 
-<img src="brand/bar.png" alt="The tokentally bar above the prompt: 1.79B tokens, $705, a 14-day chart, a 9-day streak ring, and refresh, details and settings icons" width="724">
+<img src="brand/bar.png" alt="The tokentally bar above the prompt: 1.83B tokens, $717, a 14-day chart, a flame icon with a 10-day streak, tokens used today, and refresh, details and settings icons" width="757">
 
 [Install](#install) · [The bar above the prompt](#the-bar-above-the-prompt) · [What the panel shows](#what-the-panel-shows) · [Settings](#settings) · [How the update works](#how-the-update-works) · [How the numbers are made](#how-the-numbers-are-made)
 
@@ -39,9 +39,9 @@ The bar and the panel start empty. Press refresh on the bar, or **Update** in th
 
 ## The bar above the prompt
 
-From left to right, the bar shows the tally mark, your total tokens and estimated API cost, a 14-day mini chart, and a streak ring with the day count. Under them, a dim line gives today's tokens, carbon and water, and when the numbers were last updated.
+From left to right, the bar shows the tally mark, your total tokens and estimated API cost, a 14-day mini chart, and a streak flame with the day count. Under them, a dim line gives today's tokens, carbon and water, and when the numbers were last updated.
 
-Hover the mini chart for the last 14 days' total and the peak day. Hover the streak ring for your current streak, your longest streak and your active days.
+Hover the mini chart for the last 14 days' total and the peak day. Hover the streak flame for your current streak, your longest streak and your active days.
 
 On the right are three icons. The refresh arrow reads the logs again and spins while it works. The chart icon opens the details under the bar: tiles, the calendar, tokens per day, and the model and project breakdowns. The cog opens the settings inside the bar.
 
