@@ -281,10 +281,9 @@ function markSvg(p: Palette, isFaded = false): string {
   return `<svg ${NS} width="16" height="16" viewBox="0 0 16 16"><g opacity="${isFaded ? 0.45 : 1}">${cells}</g></svg>`
 }
 
-function ringSvg(frac: number, color: string, track: string): string {
-  const f = Math.max(0, Math.min(1, frac))
-  const c = 2 * Math.PI * 6
-  return `<svg ${NS} width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="${track}" stroke-width="2.2"/><circle cx="8" cy="8" r="6" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 8 8)"/></svg>`
+function flameSvg(isLit: boolean, color: string, dim: string, core: string): string {
+  const body = isLit ? color : dim
+  return `<svg ${NS} width="16" height="16" viewBox="0 0 16 16"><path d="M8 .8C8.7 3.2 12.2 5 12.2 9.6A4.2 4.2 0 0 1 3.8 9.6C3.8 7.7 4.6 6.4 5.6 5.4C5.7 6.6 6.2 7.3 6.9 7.6C6.6 5 7 2.8 8 .8Z" fill="${body}"/><path d="M8 8.6C9.3 9.8 10 10.7 10 11.8A2 2 0 0 1 6 11.8C6 10.7 6.7 9.8 8 8.6Z" fill="${core}" opacity="${isLit ? 0.85 : 0.4}"/></svg>`
 }
 
 function refreshSvg(color: string, isSpinning: boolean): string {
@@ -1110,7 +1109,6 @@ async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
     </Box>
   )
 
-  const streakFrac = s ? s.current_streak / Math.max(1, s.longest_streak) : 0
   const peakRecent = recent.reduce<TallyDay | undefined>((a, d) => (a === undefined || d.tokens > a.tokens ? d : a), undefined)
 
   return (
@@ -1139,7 +1137,7 @@ async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
           {s && cfg.show.streak ? (
             <Box key="tally-streak" flexShrink={0} marginLeft={1} paddingX={1} flexDirection="row" gap={1}
               hover={{ scope: 'tally-streak', backgroundColor: p.hover }}>
-              <Svg source={ringSvg(streakFrac, p.accent, p.empty)} alt={`${s.current_streak} day streak`} width={16} height={16} />
+              <Svg source={flameSvg(s.current_streak > 0, p.accent, p.empty, p.bg ?? DARK_BG)} alt={`${s.current_streak} day streak`} width={16} height={16} />
               <Text color={p.text}>{`${s.current_streak}d`}</Text>
             </Box>
           ) : null}
