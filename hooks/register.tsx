@@ -572,7 +572,7 @@ async function settingsView($: EngineInterface, e: Site, k: string) {
   )
 
   const row = (key: string, icon: IconKind, label: string, control: unknown) => (
-    <Box key={`${k}row-${key}`} flexDirection="row" alignItems="center" paddingX={1}
+    <Box key={`${k}row-${key}`} flexDirection="row" paddingX={1}
       hover={{ scope: `${k}row-${key}`, backgroundColor: p.hover }}>
       {Svg ? (
         <Box flexShrink={0} marginRight={1} alignItems="center">
@@ -597,7 +597,7 @@ async function settingsView($: EngineInterface, e: Site, k: string) {
     )
 
   const accents = Svg ? (
-    <Box flexDirection="row" alignItems="center" gap={1}>
+    <Box flexDirection="row" gap={1}>
       {(Object.keys(ACCENTS) as TallySettings['accent'][]).map(name => (
         <Box key={`${k}sw-${name}`} position="relative" alignItems="center" justifyContent="center" paddingX={1}
           hover={{ scope: `${k}sw-${name}`, backgroundColor: p.hover }}>
@@ -794,7 +794,7 @@ async function detailsView($: EngineInterface, e: Site, k: string, columns: numb
             .join(' · ')
           return (
             <Box key={`${k}${kind}-${i}`} flexDirection="column" hover={{ scope: `${k}${kind}-${i}`, backgroundColor: p.hover }}>
-              <Box flexDirection="row" alignItems="center">
+              <Box flexDirection="row">
                 <Box width={nameW} flexShrink={0}>
                   <Text {...ink(p)} wrap="truncate">{clip(r.name, nameW - 1)}</Text>
                 </Box>
@@ -885,20 +885,44 @@ async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
   const openPanel = (which: 'details' | 'settings') =>
     update($, ui, x => ({ ...x, panel: x.panel === which ? ('none' as const) : which }))
 
-  const detail = u.isBusy
-    ? 'Reading your Claude Code logs'
+  // The status line's parts, most wanted first. The terminal truncates exactly; the desktop draws a wider font, so
+  // there the line keeps only the parts that fit whole, and none rather than half a word.
+  const detailParts: string[] = u.isBusy
+    ? ['Reading your Claude Code logs']
     : u.error !== ''
-      ? u.error
+      ? [u.error]
       : st === null || s === undefined
-        ? 'No usage read yet. Press the arrow to read your logs; nothing leaves this computer.'
+        ? ['No usage read yet', 'press the arrow to read your logs', 'nothing leaves this computer']
         : [
             todayRow && todayRow.date === s.today ? `today ${short(todayRow.tokens)}` : 'nothing yet today',
+            `updated ${ago(now - Date.parse(st.generated))}`,
             cfg.show.carbon ? `${co2(s.co2_kg)} CO₂e` : '',
             cfg.show.water ? `${water(s.water_l)} water` : '',
-            `updated ${ago(now - Date.parse(st.generated))}`,
-          ]
-            .filter(Boolean)
-            .join(' · ')
+          ].filter(Boolean)
+  const detail = detailParts.join(' · ')
+  // What the rest of the desktop bar takes, in cells, with a quarter more for the app's wider font.
+  const used =
+    4 + // border and padding
+    3 + // mark
+    (s ? short(s.tokens).length + 7 + (cfg.show.cost ? 5 + usd(s.cost_usd).length : 0) : 10) +
+    (s && recent.length > 1 ? 12 : 0) +
+    (s && cfg.show.streak ? 6 + String(s.current_streak).length + 1 : 0) +
+    2 + // the line's own margin
+    14 + // the three icons
+    (u.isBusy ? 4 : 0)
+  const room = Math.floor(cols - used * 1.25)
+  const fit = (parts: string[]): string => {
+    let out = ''
+    for (const part of parts) {
+      const next = out === '' ? part : `${out} · ${part}`
+      if (next.length > room) break
+      out = next
+    }
+    return out
+  }
+  const fitted = fit(detailParts)
+  // An error is shown even when it does not fit: half of it beats none.
+  const detailDrawn = u.error !== '' && !u.isBusy ? detail : fitted
 
   const panel =
     u.panel === 'settings'
@@ -957,7 +981,7 @@ async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
     <Box key="tally" position="relative" flexDirection="column" paddingX={1} overflow="hidden"
       backgroundColor={p.bg} borderStyle="round" borderColor={u.panel !== 'none' ? mix(p.accent, p.bg ?? DARK_BG, 0.45) : p.edge}>
       <Box key="tally-bar" flexDirection="row" alignItems="center">
-        <Box key="tally-words" position="relative" flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+        <Box key="tally-words" position="relative" flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
           <Box flexShrink={0} marginRight={1} alignItems="center">
             <Svg source={markSvg(p, st === null)} alt="tokentally" width={16} height={16} />
           </Box>
@@ -977,24 +1001,24 @@ async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
             </Box>
           ) : null}
           {s && cfg.show.streak ? (
-            <Box key="tally-streak" flexShrink={0} marginLeft={1} paddingX={1} flexDirection="row" gap={1} alignItems="center"
+            <Box key="tally-streak" flexShrink={0} marginLeft={1} paddingX={1} flexDirection="row" gap={1}
               hover={{ scope: 'tally-streak', backgroundColor: p.hover }}>
               <Svg source={ringSvg(streakFrac, p.accent, p.empty)} alt={`${s.current_streak} day streak`} width={16} height={16} />
               <Text color={p.text}>{`${s.current_streak}d`}</Text>
             </Box>
           ) : null}
-          <Box key="tally-detail" position="relative" flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} minWidth={8} marginLeft={2}>
+          <Box key="tally-detail" position="relative" flexDirection="row" flexGrow={1} flexShrink={1} minWidth={8} marginLeft={2}>
             {u.isBusy ? (
               <Box flexShrink={0} marginRight={1} alignItems="center">
                 <Svg source={dotsSvg(p.accent)} alt="reading" width={22} height={10} />
               </Box>
             ) : null}
-            <Text color={u.error !== '' ? '#e0894f' : p.dim} wrap="truncate">{detail}</Text>
+            <Text color={u.error !== '' ? '#e0894f' : p.dim} wrap="truncate">{detailDrawn}</Text>
             {s && peakRecent ? (
               <Box key="tally-spark-tip" position="absolute" top={0} left={0} right={0} bottom={0} backgroundColor={p.bg}
                 display="none" hover={{ scope: 'tally-spark', display: 'flex' }}>
                 <Text color={p.dim} wrap="truncate">
-                  {`Last 14 days: ${short(recent.reduce((a, d) => a + d.tokens, 0))} · peak ${short(peakRecent.tokens)} on ${dayLabel(peakRecent.date)}`}
+                  {fit([`14 days ${short(recent.reduce((a, d) => a + d.tokens, 0))}`, `peak ${short(peakRecent.tokens)} on ${dayLabel(peakRecent.date)}`])}
                 </Text>
               </Box>
             ) : null}
@@ -1002,7 +1026,7 @@ async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
               <Box key="tally-streak-tip" position="absolute" top={0} left={0} right={0} bottom={0} backgroundColor={p.bg}
                 display="none" hover={{ scope: 'tally-streak', display: 'flex' }}>
                 <Text color={p.dim} wrap="truncate">
-                  {`Streak ${s.current_streak} days · longest ${s.longest_streak} · ${s.active_days} active of ${s.span_days}`}
+                  {fit([`longest ${s.longest_streak}`, `${s.active_days} active of ${s.span_days} days`])}
                 </Text>
               </Box>
             ) : null}
@@ -1082,7 +1106,7 @@ export const register: Register = on => {
 
     const header = (
       <Box key="header" flexDirection="row" alignItems="center" justifyContent="space-between" marginBottom={compact ? 0 : 1}>
-        <Box flexDirection="row" alignItems="center">
+        <Box flexDirection="row">
           {Svg ? (
             <Box flexShrink={0} marginRight={1} alignItems="center">
               <Svg source={markSvg(p)} alt="tokentally" width={16} height={16} />
