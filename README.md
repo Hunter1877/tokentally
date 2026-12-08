@@ -59,7 +59,7 @@ Press the cog on the bar, or **Settings** in the panel. Your choices are kept be
 
 <img src="brand/settings.png" alt="The top of settings: tokentally v0.2.5 with Check for updates, then the recap model, the recap and bar switches, and the totals range" width="600">
 
-<img src="brand/stats-shown.png" alt="The Stats shown chips, with Reset to defaults, Open the full panel and Close below them" width="600">
+<img src="brand/settings-look.png" alt="The rest of settings: accent swatches, background, spacing and chart range, then the Stats shown chips" width="600">
 
 | Setting | Choices |
 | --- | --- |
