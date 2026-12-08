@@ -33,10 +33,15 @@ CONFIG = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.join(os.path.expanduser(
 ROOT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(CONFIG, 'projects')
 
 MODEL_NAMES = {'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5',
-               'claude-haiku-5-5': 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2'}
+               'claude-haiku-5-5': 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2',
+               'claude-fable-5-1': 'Fable 5.1', 'claude-fable-5': 'Fable 5', 'claude-mythos-5': 'Mythos 5'}
 
 # USD per million tokens: input, output, 5-minute cache write, 1-hour cache write, cache read
 PRICES = {
+    'claude-fable-5-2':  {'in': 8.00, 'out': 40.00, 'w5m': 10.00, 'w1h': 16.00, 'read': 0.20},
+    'claude-fable-5-1':  {'in': 10.00, 'out': 50.00, 'w5m': 12.50, 'w1h': 20.00, 'read': 0.25},
+    'claude-fable-5':    {'in': 10.00, 'out': 50.00, 'w5m': 12.50, 'w1h': 20.00, 'read': 1.00},
+    'claude-mythos-5':   {'in': 10.00, 'out': 50.00, 'w5m': 12.50, 'w1h': 20.00, 'read': 1.00},
     'claude-opus-5-5':   {'in': 4.00, 'out': 20.00, 'w5m': 5.00,  'w1h': 8.00, 'read': 0.20},
     'claude-sonnet-5-5': {'in': 2.00, 'out': 10.00, 'w5m': 2.50,  'w1h': 4.00, 'read': 0.10},
     'claude-haiku-5-5':  {'in': 0.10, 'out': 0.50,  'w5m': 0.125, 'w1h': 0.20, 'read': 0.01},
@@ -46,7 +51,9 @@ OPUS_FAST = {'in': 8.00, 'out': 40.00, 'w5m': 10.00, 'w1h': 16.00, 'read': 0.40}
 
 # Wh per million tokens for an Opus-class model, including datacenter overhead.
 ENERGY_WH_PER_MTOK = {'input': 100.0, 'cache_write': 100.0, 'cache_read': 5.0, 'output': 500.0}
-MODEL_SCALE = {'claude-opus-5-5': 1.0, 'claude-sonnet-5-5': 0.4, 'claude-haiku-5-5': 0.1}
+# Fable and Mythos are larger than Opus; 2.0 is an assumption in proportion to their price.
+MODEL_SCALE = {'claude-fable-5-2': 2.0, 'claude-fable-5-1': 2.0, 'claude-fable-5': 2.0, 'claude-mythos-5': 2.0,
+               'claude-opus-5-5': 1.0, 'claude-sonnet-5-5': 0.4, 'claude-haiku-5-5': 0.1}
 # scenario: (energy multiplier, kg CO2e per kWh, litres of water per kWh)
 SCENARIOS = {'low': (0.3, 0.125, 1.1), 'central': (1.0, 0.35, 2.0), 'high': (4.0, 0.5, 4.0)}
 

@@ -94,12 +94,15 @@ If Python is missing or the script fails, the panel says so in plain words and k
 
   | USD per million tokens | Input | Output | Cache write (5m / 1h) | Cache read |
   | --- | --- | --- | --- | --- |
+  | Fable 5.2 | 8 | 40 | 10 / 16 | 0.20 |
+  | Fable 5.1 | 10 | 50 | 12.50 / 20 | 0.25 |
+  | Fable 5 and Mythos 5 | 10 | 50 | 12.50 / 20 | 1 |
   | Opus 5.5 | 4 | 20 | 5 / 8 | 0.20 |
   | Sonnet 5.5 | 2 | 10 | 2.50 / 4 | 0.10 |
   | Haiku 5.5 | 0.10 | 0.50 | 0.125 / 0.20 | 0.01 |
 
   Haiku requests over 100K input use the long-prompt rate, and Opus fast mode is billed at its own higher rate. A model the script has no price for is left out of the cost and shown as unpriced.
-- **Carbon and water are rough assumptions.** Anthropic does not publish per-token figures, so these come from an assumed energy per million tokens (Opus-class: 500 Wh output, 100 Wh input and cache writes, 5 Wh cache reads), scaled down for Sonnet (0.4) and Haiku (0.1), then turned into CO₂e and water with a low, central and high scenario. The panel shows the central figure and the range. Treat them as an order of magnitude, not a measurement. Every constant is at the top of `scripts/aggregate.py`.
+- **Carbon and water are rough assumptions.** Anthropic does not publish per-token figures, so these come from an assumed energy per million tokens (Opus-class: 500 Wh output, 100 Wh input and cache writes, 5 Wh cache reads), scaled down for Sonnet (0.4) and Haiku (0.1) and scaled up for Fable and Mythos (2.0, an assumption in proportion to their price), then turned into CO₂e and water with a low, central and high scenario. The panel shows the central figure and the range. Treat them as an order of magnitude, not a measurement. Every constant is at the top of `scripts/aggregate.py`.
 
 ## Privacy and trust
 
