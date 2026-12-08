@@ -589,6 +589,41 @@ const refresh = async ($: EngineInterface): Promise<void> => {
   }
 }
 
+/**
+ * Updates the installed copy of tokentally from its GitHub marketplace, through the claude CLI.
+ * Resolves a sentence for the person; the new version loads when a session starts.
+ */
+const checkForUpdates = async ($: EngineInterface): Promise<string> => {
+  const run = async (args: string[]) => {
+    let last: unknown
+    for (const exe of ['claude', 'claude.exe']) {
+      try {
+        return await $.process.run([exe, ...args], { timeoutMs: 180000 })
+      } catch (err) {
+        last = err
+      }
+    }
+    throw last instanceof Error ? last : new Error('the claude command was not found')
+  }
+  try {
+    const market = await run(['plugin', 'marketplace', 'update', 'tokentally'])
+    if (market.exitCode !== 0) {
+      return `Could not reach the tokentally marketplace: ${(market.stderr || market.stdout).trim().split('\n').slice(-1)[0]}`
+    }
+    const plug = await run(['plugin', 'update', 'tokentally@tokentally'])
+    const said = `${plug.stdout}\n${plug.stderr}`
+    const moved = /from\s+(\S+)\s+to\s+(\S+)/.exec(said)
+    if (moved) return `tokentally updated from ${moved[1]} to ${moved[2]}. Start a new session to use it.`
+    if (plug.exitCode === 0) return 'tokentally is up to date.'
+    if (/not installed|not found/i.test(said)) {
+      return 'This copy of tokentally is not installed from the marketplace, so there is nothing to update.'
+    }
+    return `The update failed: ${said.trim().split('\n').slice(-1)[0]}`
+  } catch (err) {
+    return `The update failed: ${err instanceof Error ? err.message : String(err)}`
+  }
+}
+
 async function save($: EngineInterface, next: TallySettings): Promise<void> {
   await update($, settings, () => next)
   await $.store.set('settings', next)
@@ -755,7 +790,12 @@ async function settingsView($: EngineInterface, e: Site, k: string) {
         />)}
       {heading('Stats shown', 'Press one to show or hide it.')}
       {chips}
-      <Box marginTop={compact ? 0 : 1} paddingX={1}>
+      <Box marginTop={compact ? 0 : 1} paddingX={1} flexDirection="row" gap={3}>
+        <Button key={`${k}check-updates`} plain label="Check for updates"
+          onPress={async () => {
+            $.ui.toast('Checking for tokentally updates…')
+            $.ui.toast(await checkForUpdates($))
+          }} />
         <Button key={`${k}reset`} plain dimColor label="Reset to defaults" onPress={() => save($, DEFAULTS)} />
       </Box>
     </Box>
@@ -1121,7 +1161,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'tokentally',
-      description: 'Open the usage panel. Add "update" to refresh it, "settings", or "bar" to show or hide the bar.',
+      description: 'Open the usage panel. Add "update" to refresh it, "settings", "bar" to show or hide the bar, or "upgrade" to check for a new version.',
     })
     const storedSettings = (await $.store.get('settings')) as Partial<TallySettings> | undefined
     if (storedSettings) {
@@ -1143,6 +1183,9 @@ export const register: Register = on => {
       const cfg = await read($, settings)
       await save($, { ...cfg, band: !cfg.band })
       return { text: cfg.band ? 'The tokentally bar is hidden. /tokentally bar brings it back.' : 'The tokentally bar is shown.' }
+    }
+    if (arg === 'upgrade' || arg === 'check') {
+      return { text: await checkForUpdates($) }
     }
     await $.ui.open({ id: PANE, title: 'tokentally' })
     if (arg === 'settings') {

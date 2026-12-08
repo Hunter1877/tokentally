@@ -31,6 +31,7 @@ Type it at the prompt of a terminal session. Claude Code asks you to add the mar
 | `/tokentally update` | Open it and refresh the numbers |
 | `/tokentally settings` | Open it on the settings page |
 | `/tokentally bar` | Show or hide the bar above the prompt |
+| `/tokentally upgrade` | Update tokentally to the newest version |
 
 The bar and the panel start empty. Press refresh on the bar, or **Update** in the panel, to fill them.
 
@@ -54,7 +55,7 @@ On the right are three icons. The refresh arrow reads the logs again and spins w
 
 ## Settings
 
-Press the cog on the bar, or **Settings** in the panel. Your choices are kept between sessions. You pick the accent from colour swatches and switch stats on and off with chips.
+Press the cog on the bar, or **Settings** in the panel. Your choices are kept between sessions. You pick the accent from colour swatches and switch stats on and off with chips. **Check for updates**, at the bottom, installs a newer version of tokentally if there is one; it loads in your next session.
 
 <img src="brand/settings.png" alt="The settings: recap model, recap and bar toggles, totals range, accent swatches, background, spacing and chart range" width="600">
 

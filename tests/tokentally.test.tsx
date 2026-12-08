@@ -259,6 +259,37 @@ test('the details button opens the numbers under the bar',async ($, on) => {
   await bar.unmount()
 })
 
+test('Check for updates runs the plugin update and says what happened', async ($, on) => {
+  const ran: string[] = []
+  const toasts: string[] = []
+  on('clock.now', () => ({ value: NOW }))
+  on('ui.toast', (_, e) => {
+    toasts.push(JSON.stringify(e))
+    return { value: undefined }
+  })
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    ran.push(argv.join(' '))
+    const out = argv.includes('marketplace') ? 'updated marketplace' : 'Plugin "tokentally" updated from 0.2.3 to 0.2.4'
+    return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+
+  const bar = await $.ui.mount({ ...BAR, surface: 'desktop' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-settings' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-check-updates' })
+  expect(ran).toEqual(['claude plugin marketplace update tokentally', 'claude plugin update tokentally@tokentally'])
+  expect(toasts.some(t => /0\.2\.3 to 0\.2\.4/.test(t))).toBe(true)
+
+  const cmd = await $.command.run({
+    command: 'tokentally',
+    args: 'upgrade',
+    origin: { kind: 'composer' },
+    presentation: { isFullscreen: false, columns: 80 },
+  })
+  expect(cmd.text).toMatch(/updated from 0\.2\.3 to 0\.2\.4/)
+  await bar.unmount()
+})
+
 test('the terminal gets the bar as words and plain buttons', async ($, on) => {
   on('clock.now', () => ({ value: NOW }))
   const bar = await $.ui.mount({ ...BAR, surface: 'terminal' })
