@@ -638,6 +638,19 @@ const checkForUpdates = async ($: EngineInterface): Promise<string> => {
   }
 }
 
+/** Reloads this session's mods, which picks up an installed update. Resolves what to tell the person, or '' once it has run. */
+const relaunch = async ($: EngineInterface): Promise<string> => {
+  const byHand = 'This session cannot reload mods itself. Start a new session to relaunch tokentally.'
+  try {
+    const commands = await $.command.list()
+    if (!commands.some(c => c.name === 'reload-plugins')) return byHand
+    await $.command.run({ command: 'reload-plugins' })
+    return ''
+  } catch (err) {
+    return `${byHand} (${err instanceof Error ? err.message : String(err)})`
+  }
+}
+
 async function save($: EngineInterface, next: TallySettings): Promise<void> {
   await update($, settings, () => next)
   await $.store.set('settings', next)
@@ -679,6 +692,11 @@ async function settingsView($: EngineInterface, e: Site, k: string) {
         onPress={async () => {
           $.ui.toast('Checking for tokentally updates…')
           $.ui.toast(await checkForUpdates($))
+        }} />
+      <Button key={`${k}relaunch`} plain label="Relaunch mod"
+        onPress={async () => {
+          const said = await relaunch($)
+          if (said !== '') $.ui.toast(said)
         }} />
     </Box>
   )

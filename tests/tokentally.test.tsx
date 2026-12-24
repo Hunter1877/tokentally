@@ -376,3 +376,30 @@ test('the bar can count the last 24 hours instead of today', async ($, on) => {
   expect(await bar.find({ type: 'Text', text: /last 24hrs 2\.0M/ })).toBeTruthy()
   await bar.unmount()
 })
+
+test('Relaunch mod reloads plugins, and says so when the session cannot', async ($, on) => {
+  const ran: string[] = []
+  const toasts: string[] = []
+  let names = ['reload-plugins']
+  on('clock.now', () => ({ value: NOW }))
+  on('ui.toast', (_, e) => {
+    toasts.push(JSON.stringify(e))
+    return { value: undefined }
+  })
+  on('command.list', () => ({ value: names.map(name => ({ name, description: '', source: 'builtin' as const })) }))
+  on('command.run', (_, e) => {
+    ran.push((e as { command: string }).command)
+    return { text: '' }
+  })
+
+  const bar = await $.ui.mount({ ...BAR, surface: 'desktop' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-settings' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-relaunch' })
+  expect(ran).toEqual(['reload-plugins'])
+
+  names = []
+  await $.ui.press({ plugin: 'tokentally', key: 'band-relaunch' })
+  expect(ran).toEqual(['reload-plugins'])
+  expect(toasts.some(t => /Start a new session/.test(t))).toBe(true)
+  await bar.unmount()
+})
