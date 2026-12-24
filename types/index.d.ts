@@ -51,6 +51,8 @@ export type TallyStats = {
   days: TallyDay[]
   models: TallyRow[]
   projects: TallyRow[]
+  /** Tokens per 5-minute slot over the last 24 hours: [slot start in epoch seconds, tokens]. Absent in stats written before 0.2.7. */
+  recent?: [number, number][]
 }
 
 export type TallyStatKey =
@@ -77,6 +79,8 @@ export type TallySettings = {
   totalRange: 'all' | '7' | '30' | '90' | '365'
   /** Show the bar above the prompt. */
   band: boolean
+  /** What the bar's status line counts: since local midnight, or the last 24 hours. */
+  dayLine: 'today' | '24h'
   show: Record<TallyStatKey, boolean>
 }
 

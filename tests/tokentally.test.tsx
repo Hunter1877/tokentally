@@ -361,3 +361,18 @@ test('/tokentally update opens the pane and refreshes the numbers', async ($, on
   expect(asked).toEqual(['haiku'])
   await ui.unmount()
 })
+
+test('the bar can count the last 24 hours instead of today', async ($, on) => {
+  const asked: string[] = []
+  // One slot inside the window (2M) and one that has aged out of it.
+  const at = (hoursAgo: number) => NOW / 1000 - hoursAgo * 3600
+  stubUpdate(on, asked, { ...STATS, recent: [[at(30), 7000000], [at(2), 2000000]] })
+  on('ui.toast', () => ({ value: undefined }))
+
+  const bar = await $.ui.mount({ ...BAR, surface: 'desktop' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-update' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-settings' })
+  await $.ui.select({ plugin: 'tokentally', key: 'band-dayLine', value: '24h' })
+  expect(await bar.find({ type: 'Text', text: /last 24hrs 2\.0M/ })).toBeTruthy()
+  await bar.unmount()
+})

@@ -137,7 +137,7 @@ for f in glob.glob(os.path.join(ROOT, '**', '*.jsonl'), recursive=True):
                 u = m.get('usage') or {}
                 mid = m.get('id') or d.get('requestId') or d.get('uuid')
                 rec = {
-                    'day': local_day(ts), 'model': model, 'project': project_of(d.get('cwd')),
+                    'ts': ts, 'day': local_day(ts), 'model': model, 'project': project_of(d.get('cwd')),
                     'sidechain': bool(d.get('isSidechain')),
                     'input': u.get('input_tokens') or 0,
                     'cache_write': u.get('cache_creation_input_tokens') or 0,
@@ -191,6 +191,18 @@ for rec in asst.values():
         by_day_model[rec['day']][xname] += sum(xv.values())
 
 msgs_by_day = collections.Counter(humans.values())
+
+# Tokens in 5-minute slots over the last 24 hours, for the bar's "last 24hrs". The bar drops
+# slots as they age, so the figure stays honest between updates.
+since = datetime.now().astimezone().timestamp() - 86400
+slots = collections.Counter()
+for rec in asst.values():
+    when = datetime.fromisoformat(rec['ts'].replace('Z', '+00:00')).timestamp()
+    if when < since:
+        continue
+    extra = sum(it.get(k) or 0 for it in rec['extra'] for k in (
+        'input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'))
+    slots[int(when // 300) * 300] += sum(rec[k] for k in KEYS) + extra
 
 
 def tot(r):
@@ -261,6 +273,7 @@ data = {
     'generated': datetime.now().astimezone().isoformat(timespec='minutes'),
     'files_scanned': files, 'summary': summary,
     'days': days, 'models': rows(by_model), 'projects': rows(by_project),
+    'recent': sorted(slots.items()),
 }
 
 # Consistency checks: every breakdown must add up to the grand total.

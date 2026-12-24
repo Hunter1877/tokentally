@@ -35,6 +35,7 @@ const DEFAULTS: TallySettings = {
   chartDays: '30',
   totalRange: 'all',
   band: true,
+  dayLine: 'today',
   show: {
     tokens: true,
     cost: true,
@@ -770,6 +771,16 @@ async function settingsView($: EngineInterface, e: Site, k: string) {
         />)}
       {row('recap', 'recap', 'Write a recap after each update', toggle(`${k}recap`, cfg.recap, () => set({ recap: !cfg.recap })))}
       {row('band', 'bar', 'Show the bar above the prompt', toggle(`${k}band`, cfg.band, () => set({ band: !cfg.band })))}
+      {row('dayLine', 'range', 'Bar counts',
+        <Select
+          key={`${k}dayLine`}
+          value={cfg.dayLine ?? 'today'}
+          options={[
+            { value: 'today', label: 'Today' },
+            { value: '24h', label: 'Last 24hrs' },
+          ]}
+          onSelect={v => set({ dayLine: v as TallySettings['dayLine'] })}
+        />)}
       {row('totalRange', 'range', 'Totals cover',
         <Select
           key={`${k}totalRange`}
@@ -1029,7 +1040,11 @@ async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
       : st === null || s === undefined || tot === undefined
         ? ['No usage read yet', 'press the arrow to read your logs', 'nothing leaves this computer']
         : [
-            todayRow && todayRow.date === s.today ? `today ${short(todayRow.tokens)}` : 'nothing yet today',
+            cfg.dayLine === '24h'
+              ? st.recent
+                ? `last 24hrs ${short(st.recent.reduce((sum, [at, n]) => (at * 1000 > now - 86400000 ? sum + n : sum), 0))}`
+                : 'press the arrow to count the last 24hrs'
+              : todayRow && todayRow.date === s.today ? `today ${short(todayRow.tokens)}` : 'nothing yet today',
             `updated ${ago(now - Date.parse(st.generated))}`,
             cfg.show.carbon ? `${co2(tot.co2_kg)} CO₂e` : '',
             cfg.show.water ? `${water(tot.water_l)} water` : '',
