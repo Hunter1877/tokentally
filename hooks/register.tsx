@@ -413,7 +413,7 @@ function calendarSvg(days: TallyDay[], weeks: number, p: Palette): { svg: string
       const fill = lvl === 0 ? p.empty : (p.levels[lvl - 1] ?? p.accent)
       const opacity = key < firstData ? 0.45 : 1
       const ring = key === lastDay.date ? ` stroke="${p.accent}" stroke-width="1.2"` : ''
-      parts.push(`<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="2.6" fill="${fill}" opacity="${opacity}"${ring}><title>${dayLabel(key)}: ${short(tokens ?? 0)} tokens</title></rect>`)
+      parts.push(`<rect class="c" x="${x}" y="${y}" width="${cell}" height="${cell}" rx="2.6" fill="${fill}" opacity="${opacity}"${ring}><title>${dayLabel(key)}: ${short(tokens ?? 0)} tokens</title></rect>`)
       if (i === 0 && d.getUTCDate() <= 7 && d.getUTCMonth() !== shownMonth && w < weeks - 1) {
         shownMonth = d.getUTCMonth()
         parts.push(`<text x="${x}" y="${top - 5}" ${FONT} font-size="9.5" fill="${p.dim}">${MONTHS[shownMonth]}</text>`)
@@ -430,7 +430,8 @@ function calendarSvg(days: TallyDay[], weeks: number, p: Palette): { svg: string
     parts.push(`<rect x="${lx + 24 + i * (cell + gap)}" y="${ly}" width="${cell}" height="${cell}" rx="2.6" fill="${c}"/>`),
   )
   parts.push(`<text x="${lx + 24 + 5 * (cell + gap) + 2}" y="${ly + 9}" ${FONT} font-size="9" fill="${p.dim}">More</text>`)
-  return { svg: `<svg ${NS} width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${parts.join('')}</svg>`, width, height }
+  const hover = `<style>.c:hover{stroke:${p.accent};stroke-width:1.6;opacity:1}</style>`
+  return { svg: `<svg ${NS} width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${hover}${parts.join('')}</svg>`, width, height }
 }
 
 /** Tokens per day: a column a day, a dashed guide at the average of active days, the peak named, dates under it. */
@@ -476,7 +477,11 @@ function dailySvg(days: TallyDay[], p: Palette, width: number, height: number): 
     return `<text x="${x.toFixed(1)}" y="${height - 3}" text-anchor="${anchor}" ${FONT} font-size="9.5" fill="${p.dim}">${dayLabel(d.date)}</text>`
   }
   parts.push(dateAt(0, 'start'), n > 10 ? dateAt(Math.floor((n - 1) / 2), 'middle') : '', dateAt(n - 1, 'end'))
-  return `<svg ${NS} width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${parts.join('')}</svg>`
+  // One invisible full-height strip per day, drawn last, so a short or empty day is as easy to hover as the peak.
+  days.forEach((d, i) => {
+    parts.push(`<rect class="h" x="${(i * (bw + gap)).toFixed(2)}" y="${topPad}" width="${(bw + gap).toFixed(2)}" height="${plotH}" fill="${p.accent}" fill-opacity="0"><title>${dayLabel(d.date)}: ${short(d.tokens)} tokens</title></rect>`)
+  })
+  return `<svg ${NS} width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><style>.h:hover{fill-opacity:.2}</style>${parts.join('')}</svg>`
 }
 
 const seriesColor = (p: Palette, i: number): string =>
@@ -912,7 +917,7 @@ async function detailsView($: EngineInterface, e: Site, k: string, columns: numb
     const cal = calendarSvg(st.days, weeks, p)
     return (
       <Box marginTop={1}>
-        <Svg source={cal.svg} alt={`Activity calendar, the last ${weeks} weeks`} width={cal.width} height={cal.height} />
+        <Svg isInteractive source={cal.svg} alt={`Activity calendar, the last ${weeks} weeks`} width={cal.width} height={cal.height} />
       </Box>
     )
   }
@@ -931,7 +936,7 @@ async function detailsView($: EngineInterface, e: Site, k: string, columns: numb
       <Box flexDirection="column">
         {Svg ? (
           <Box marginTop={1}>
-            <Svg source={dailySvg(tail, p, w, isBrief ? 76 : 104)} alt={`Tokens per day, the last ${tail.length} days`} width={w} height={isBrief ? 76 : 104} />
+            <Svg isInteractive source={dailySvg(tail, p, w, isBrief ? 76 : 104)} alt={`Tokens per day, the last ${tail.length} days`} width={w} height={isBrief ? 76 : 104} />
           </Box>
         ) : (
           <Text color={p.accent}>{sparkline(tail.slice(-(cols - 6)))}</Text>

@@ -403,3 +403,24 @@ test('Relaunch mod reloads plugins, and says so when the session cannot', async 
   expect(toasts.some(t => /Start a new session/.test(t))).toBe(true)
   await bar.unmount()
 })
+
+test('each day in the calendar and the daily chart names its tokens on hover', async ($, on) => {
+  stubUpdate(on, [])
+  on('ui.toast', () => ({ value: undefined }))
+
+  const bar = await $.ui.mount({ ...BAR, surface: 'desktop' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-update' })
+  await $.ui.press({ plugin: 'tokentally', key: 'band-details' })
+
+  const charts = (await bar.findAll({ type: 'Svg' }))
+    .map(c => JSON.stringify(c))
+    .filter(c => /Activity calendar|Tokens per day, the last \d+ days/.test(c))
+    // The bar's little 14-day chart shares the alt wording and has no tooltips.
+    .filter(c => !c.includes('the last 14 days'))
+  expect(charts.length).toBe(2)
+  for (const drawn of charts) {
+    expect(drawn).toContain('isInteractive')
+    expect(drawn).toContain('1.5M tokens</title>')
+  }
+  await bar.unmount()
+})
