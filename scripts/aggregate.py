@@ -15,7 +15,7 @@ Rules:
 - Project: the last folder of the record's working directory.
 - Cost: estimated at Anthropic API list prices (PRICES, USD per million tokens), per request. Cache
   writes are split into 5-minute and 1-hour writes from usage.cache_creation; an unsplit
-  remainder counts as 1-hour. Haiku prompts over 100K tokens use the long-prompt rate. Opus 5.5
+  remainder counts as 1-hour. Haiku prompts over 100K tokens use the long-prompt rate. Opus 5.6 and 5.5
   fast mode (usage.speed == 'fast') uses the fast rates.
 - Footprint: a rough model, not a measurement. Anthropic publishes no per-token energy figures.
   Energy per million tokens by token type for an Opus-class model, scaled for smaller models, then
@@ -34,7 +34,7 @@ ROOT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(CONFIG, 'projects')
 
 MODEL_NAMES = {'claude-opus-5-6': 'Opus 5.6', 'claude-sonnet-5-6': 'Sonnet 5.6',
                'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5',
-               'claude-haiku-5-5': 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2',
+               'claude-haiku-5-5': 'Haiku 5.5', 'claude-opus-4-8': 'Opus 4.8', 'claude-fable-5-2': 'Fable 5.2',
                'claude-fable-5-1': 'Fable 5.1', 'claude-fable-5': 'Fable 5', 'claude-mythos-5': 'Mythos 5'}
 
 # USD per million tokens: input, output, 5-minute cache write, 1-hour cache write, cache read
@@ -47,6 +47,7 @@ PRICES = {
     'claude-sonnet-5-6': {'in': 2.00, 'out': 10.00, 'w5m': 2.50,  'w1h': 4.00, 'read': 0.10},
     'claude-opus-5-5':   {'in': 4.00, 'out': 20.00, 'w5m': 5.00,  'w1h': 8.00, 'read': 0.20},
     'claude-sonnet-5-5': {'in': 2.00, 'out': 10.00, 'w5m': 2.50,  'w1h': 4.00, 'read': 0.10},
+    'claude-opus-4-8':   {'in': 5.00, 'out': 25.00, 'w5m': 6.25,  'w1h': 10.00, 'read': 0.50},
     'claude-haiku-5-5':  {'in': 0.10, 'out': 0.50,  'w5m': 0.125, 'w1h': 0.20, 'read': 0.01},
 }
 HAIKU_LONG = {'in': 0.50, 'out': 2.50, 'w5m': 0.625, 'w1h': 1.00, 'read': 0.05}
@@ -57,7 +58,7 @@ ENERGY_WH_PER_MTOK = {'input': 100.0, 'cache_write': 100.0, 'cache_read': 5.0, '
 # Fable and Mythos are larger than Opus; 2.0 is an assumption in proportion to their price.
 MODEL_SCALE = {'claude-fable-5-2': 2.0, 'claude-fable-5-1': 2.0, 'claude-fable-5': 2.0, 'claude-mythos-5': 2.0,
                'claude-opus-5-6': 1.0, 'claude-sonnet-5-6': 0.4,
-               'claude-opus-5-5': 1.0, 'claude-sonnet-5-5': 0.4, 'claude-haiku-5-5': 0.1}
+               'claude-opus-5-5': 1.0, 'claude-sonnet-5-5': 0.4, 'claude-opus-4-8': 1.0, 'claude-haiku-5-5': 0.1}
 # scenario: (energy multiplier, kg CO2e per kWh, litres of water per kWh)
 SCENARIOS = {'low': (0.3, 0.125, 1.1), 'central': (1.0, 0.35, 2.0), 'high': (4.0, 0.5, 4.0)}
 
@@ -88,7 +89,7 @@ def cost_of(model, u, speed=None):
         return {k: 0.0 for k in CKEYS}
     if model == 'claude-haiku-5-5' and inp + cw + cr > 100_000:
         p = HAIKU_LONG
-    if model == 'claude-opus-5-5' and speed == 'fast':
+    if model in ('claude-opus-5-6', 'claude-opus-5-5') and speed == 'fast':
         p = OPUS_FAST
     cc = u.get('cache_creation') or {}
     w5 = min(cc.get('ephemeral_5m_input_tokens') or 0, cw)
